@@ -1,0 +1,506 @@
+import {
+  applyParamsToScript,
+  type Asset,
+  type BuiltTx,
+  type Data,
+  deserializeDatum,
+  guard,
+  mConStr0,
+  type PartEntry,
+  type PlutusScript,
+  referenceInput,
+  resolveScriptHash,
+  output,
+  spend,
+  toMeshUtxo,
+  TxBuilder,
+  type UTxO,
+  validity,
+} from "@meshsdk/core";
+import {
+  credentialToData,
+  type DelegatedScript,
+  type WalletDatum,
+  feeCapScript,
+  fullRecipientAllowListScript,
+  invokeWithdrawalScript,
+  launchParts,
+  lovelaceSpendingLimitScript,
+  lovelaceSpendingPeriodLimitScript,
+  nftNameFromRef,
+  slotStart,
+  smartWalletScript,
+  smartWalletScriptAddress,
+  spendingPeriodStateToData,
+  spendingWindowScript,
+  spendingWindowStateToData,
+  walletConfigToData,
+  walletDatumToData,
+  walletDepositParts,
+  walletMintParts,
+  walletSpendRedeemer,
+} from "@contracts-library/meshjs";
+
+import { findValidator, LANGUAGE_VERSION } from "./blueprint.js";
+import { escrowLockParts, type EscrowTerms } from "./escrow.js";
+import { lovelaceOf, payrollLockParts, type PayrollTerms } from "./payroll.js";
+import {
+  chainTime,
+  type CitaxInput,
+  computeFee,
+  decodeProtocolSettings,
+  findSettingsUtxo,
+  networkIdOf,
+  paymentKeyHash,
+  type ProtocolSettingsValue,
+  type SettingsDeployment,
+  type SettingsRef,
+  settingsRefFor,
+  settingsScriptFor,
+} from "./protocol-settings.js";
+
+// Citax vaults (spec/citax-vault.md §4.2, §4.4.1, §5.2–§5.5, §5.7): a
+// contracts-library Smart Wallet whose M-of-N `WalletConfig` lives in its own
+// Settings instance, guarded on every spend by optional built-in withdraw-0
+// rules plus our `protocol_fee_guard`, which takes the protocol fee on the net
+// lovelace outflow. Every spend here — a plain payout, an atomic payroll fund
+// (vault → Vesting) or an atomic escrow fund (vault → milestone_escrow) — is
+// one transaction built by `vaultSpendParts`. The vault pays its own protocol
+// fee, so the fee is computed on payouts + fee (fixed point, `vaultFeeFor`).
+//
+// Multisig: builders return an UNSIGNED BuiltTx that requires every key in
+// `signers`. Each signer calls `built.sign()` (partial by default) and passes
+// `built.partialTx` on (api-rust coordinates); the last one submits.
+//
+// Browser-safe: no Node-only imports.
+
+/** Default multisig coordination window (spec §5.4). */
+export const DEFAULT_SPEND_TTL_MS = 30 * 60 * 1000;
+/** Floor kept in the vault continuation (NFT + inline datum need min-UTxO). */
+export const MIN_VAULT_LOVELACE = 2_000_000n;
+
+/** Optional built-in spending rules (Operating Smart Accounts, spec §6 #6). */
+export type VaultRules = {
+  /** Max net lovelace outflow per spend (strictly below). */
+  spendingLimit?: number;
+  /** Max cumulative outflow `maxSpend` per fixed `interval` ms bucket. */
+  periodLimit?: { interval: number; maxSpend: number };
+  /** At most one spend per `window` ms. */
+  window?: number;
+  /** Bech32 addresses allowed to receive payouts (incl. signers' change!). */
+  allowList?: string[];
+  /** Max transaction fee in lovelace. */
+  feeCap?: number;
+};
+
+/** Everything needed to re-derive a vault. Persist it (no secrets inside). */
+export type VaultDeployment = {
+  /** The Settings instance holding `WalletConfig { members, threshold }`. */
+  config: SettingsDeployment;
+  members: string[];
+  threshold: number;
+  walletSeed: { txHash: string; outputIndex: number };
+  walletTokenName: string;
+  adminKeyHash: string;
+  /** The global ProtocolSettings instance the fee guard reads. */
+  protocol: SettingsRef;
+  rules: VaultRules;
+};
+
+/** Mutable spender state carried in the wallet datum. */
+export type VaultState = {
+  window?: { lastUpper: number };
+  period?: { period: number; accSpend: number };
+};
+
+type Rule = { kind: keyof VaultRules | "feeGuard"; script: PlutusScript; hash: string };
+
+export type VaultScripts = {
+  wallet: PlutusScript;
+  walletPolicy: string;
+  address: string;
+  feeGuard: PlutusScript;
+  /** Every delegated spender, in datum order (fee guard last). */
+  rules: Rule[];
+  configRef: SettingsRef;
+};
+
+const withHash = (kind: Rule["kind"], script: PlutusScript): Rule => ({
+  kind,
+  script,
+  hash: resolveScriptHash(script.code, script.version),
+});
+
+/** `protocol_fee_guard` pinned to one wallet and the ProtocolSettings NFT. */
+export function feeGuardScript(walletPolicy: string, walletTokenName: string, protocol: SettingsRef): PlutusScript {
+  const code = applyParamsToScript(
+    findValidator("protocol_fee_guard.withdraw"),
+    [credentialToData({ kind: "script", hash: walletPolicy }), walletTokenName, protocol.policyId, protocol.tokenName],
+    "Mesh",
+  );
+  return { code, version: LANGUAGE_VERSION };
+}
+
+/** Derive every script of a vault. Pure. */
+export function vaultScripts(dep: VaultDeployment, networkId: number): VaultScripts {
+  const configRef = settingsRefFor(dep.config, networkId);
+  const wallet = smartWalletScript({
+    seedUtxo: dep.walletSeed,
+    settingsPolicy: configRef.policyId,
+    settingsTokenName: configRef.tokenName,
+    walletTokenName: dep.walletTokenName,
+    admin: { kind: "key", hash: dep.adminKeyHash },
+  });
+  const walletPolicy = resolveScriptHash(wallet.code, wallet.version);
+  const base = { wallet: { kind: "script", hash: walletPolicy } as const, walletTokenName: dep.walletTokenName };
+  const r = dep.rules;
+  const rules: Rule[] = [];
+  if (r.spendingLimit !== undefined)
+    rules.push(withHash("spendingLimit", lovelaceSpendingLimitScript({ ...base, bound: r.spendingLimit })));
+  if (r.periodLimit) rules.push(withHash("periodLimit", lovelaceSpendingPeriodLimitScript({ ...base, ...r.periodLimit })));
+  if (r.window !== undefined) rules.push(withHash("window", spendingWindowScript({ ...base, window: r.window })));
+  if (r.allowList) rules.push(withHash("allowList", fullRecipientAllowListScript({ ...base, allowed: r.allowList })));
+  if (r.feeCap !== undefined) rules.push(withHash("feeCap", feeCapScript({ ...base, maxFee: r.feeCap })));
+  const feeGuard = feeGuardScript(walletPolicy, dep.walletTokenName, dep.protocol);
+  rules.push(withHash("feeGuard", feeGuard));
+  return {
+    wallet,
+    walletPolicy,
+    address: smartWalletScriptAddress(wallet, networkId),
+    feeGuard,
+    rules,
+    configRef,
+  };
+}
+
+/** The wallet datum for given states (stateless spenders carry `0`). */
+export function walletDatumFor(scripts: VaultScripts, state: VaultState): WalletDatum {
+  const spenders: DelegatedScript[] = scripts.rules.map(({ kind, hash }) => ({
+    scriptHash: hash,
+    data:
+      kind === "window"
+        ? spendingWindowStateToData(state.window ?? { lastUpper: 0 })
+        : kind === "periodLimit"
+          ? spendingPeriodStateToData(state.period ?? { period: 0, accSpend: 0 })
+          : 0,
+  }));
+  return { spenders, depositors: [] };
+}
+
+/** `FeeTag { wallet, wallet_token_name }` (anti double satisfaction). */
+export function feeTag(walletPolicy: string, walletTokenName: string): Data {
+  return mConStr0([credentialToData({ kind: "script", hash: walletPolicy }), walletTokenName]);
+}
+
+/**
+ * The fee a vault pays when it also pays the fee itself: the least `f` with
+ * `f >= computeFee(payout + f)`, which is what the guard checks on the net
+ * outflow.
+ */
+export function vaultFeeFor(payout: bigint, s: Pick<ProtocolSettingsValue, "feeBps" | "minFeeLovelace">): bigint {
+  let fee = computeFee(payout, s);
+  for (let next = computeFee(payout + fee, s); next > fee; next = computeFee(payout + fee, s)) fee = next;
+  return fee;
+}
+
+/**
+ * The spender states after a spend, mirroring the on-chain rules; throws with
+ * the rule that would reject it. `validFrom`/`validUntil` must be slot starts
+ * (the on-chain bounds), `netOutflow` the wallet's lovelace in − out.
+ */
+export function advanceSpenderStates(
+  rules: VaultRules,
+  state: VaultState,
+  tx: { validFrom: number; validUntil: number; netOutflow: bigint },
+): VaultState {
+  const next: VaultState = {};
+  if (rules.spendingLimit !== undefined && tx.netOutflow >= BigInt(rules.spendingLimit)) {
+    throw new Error(`spending limit: outflow ${tx.netOutflow} must be < ${rules.spendingLimit}`);
+  }
+  if (rules.window !== undefined) {
+    const last = state.window?.lastUpper ?? 0;
+    if (last !== 0 && tx.validFrom - last < rules.window) {
+      throw new Error(`spending window: next spend allowed from ${last + rules.window}`);
+    }
+    if (tx.validUntil - tx.validFrom > rules.window) {
+      throw new Error("spending window: validity range wider than the window");
+    }
+    next.window = { lastUpper: tx.validUntil };
+  }
+  if (rules.periodLimit) {
+    const { interval, maxSpend } = rules.periodLimit;
+    const period = (Math.floor(tx.validFrom / interval) + 1) * interval;
+    if (tx.validUntil > period) throw new Error("period limit: validity range crosses a period boundary");
+    const cur = state.period ?? { period: 0, accSpend: 0 };
+    if (period < cur.period) throw new Error("period limit: historical period");
+    const out = Number(tx.netOutflow);
+    const acc = cur.period === period ? cur.accSpend + out : out;
+    if (acc > maxSpend) throw new Error(`period limit: ${acc} exceeds ${maxSpend} for this period`);
+    next.period = { period, accSpend: acc };
+  }
+  return next;
+}
+
+type PlutusJson = {
+  constructor?: number | bigint;
+  fields?: PlutusJson[];
+  map?: { k: PlutusJson; v: PlutusJson }[];
+  int?: number | bigint;
+  bytes?: string;
+};
+
+/** Decode the stateful spender states from a wallet UTxO's datum. */
+export function decodeVaultState(scripts: VaultScripts, datumCbor: string): VaultState {
+  const spenders = deserializeDatum<PlutusJson>(datumCbor).fields?.[0]?.map ?? [];
+  const dataOf = (kind: Rule["kind"]) => {
+    const hash = scripts.rules.find((r) => r.kind === kind)?.hash;
+    return hash ? spenders.find((e) => e.k.bytes === hash)?.v : undefined;
+  };
+  const state: VaultState = {};
+  const w = dataOf("window");
+  if (w) state.window = { lastUpper: Number(w.fields?.[0]?.int ?? 0) };
+  const p = dataOf("periodLimit");
+  if (p) state.period = { period: Number(p.fields?.[0]?.int ?? 0), accSpend: Number(p.fields?.[1]?.int ?? 0) };
+  return state;
+}
+
+// ------------------------------------------------------------ Create & read
+
+/**
+ * Step A (spec §5.2): launch the vault's `WalletConfig { members, threshold }`
+ * in an untyped Settings instance owned by the wallet's key.
+ */
+export async function createVaultSettings(
+  input: CitaxInput,
+  cfg: { members: string[]; threshold: number },
+): Promise<{ built: BuiltTx; config: SettingsDeployment }> {
+  if (!Number.isInteger(cfg.threshold) || cfg.threshold < 1 || cfg.threshold > cfg.members.length) {
+    throw new Error(`threshold must be in 1..${cfg.members.length}`);
+  }
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { utxos, changeAddress } = await builder.readPayer(input.wallet);
+  const seed = utxos[0];
+  if (!seed) throw new Error("No UTxOs found in wallet");
+  const config: SettingsDeployment = {
+    seedUtxo: { txHash: seed.txHash, outputIndex: seed.outputIndex },
+    authKeyHash: paymentKeyHash(changeAddress),
+    applyDelay: 0,
+  };
+  const parts = launchParts({
+    script: settingsScriptFor(config),
+    seedUtxo: toMeshUtxo(seed),
+    datum: { current: walletConfigToData(cfg), next: null, nextApply: null },
+    applyAuth: { kind: "key", hash: config.authKeyHash },
+    networkId: networkIdOf(input.network),
+  });
+  return { built: await builder.build(parts, { payer: input.wallet }), config };
+}
+
+/**
+ * Step B (spec §5.2): mint the Smart Wallet, registering every rule and the
+ * fee guard. The wallet's key becomes the vault admin. Run after Step A is on
+ * chain (it needs a fresh seed UTxO). When an allow list is set, the current
+ * fee collector is added to it, or no fee could ever be paid.
+ */
+export async function createVault(
+  input: CitaxInput & { protocol: SettingsRef },
+  opts: { config: SettingsDeployment; members: string[]; threshold: number; rules?: VaultRules },
+): Promise<{ built: BuiltTx; deployment: VaultDeployment }> {
+  const networkId = networkIdOf(input.network);
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { utxos, changeAddress } = await builder.readPayer(input.wallet);
+  const seed = utxos.find(
+    (u) => u.txHash !== opts.config.seedUtxo.txHash || u.outputIndex !== opts.config.seedUtxo.outputIndex,
+  );
+  if (!seed) throw new Error("No UTxOs found in wallet");
+
+  const rules = { ...(opts.rules ?? {}) };
+  if (rules.allowList) {
+    const settingsUtxo = await findSettingsUtxo(input.provider, input.protocol);
+    if (!settingsUtxo) throw new Error("ProtocolSettings UTxO not found");
+    const { feeCollector } = decodeProtocolSettings(settingsUtxo.output.plutusData!, networkId).state.current;
+    // shortcut: collector frozen at creation; if the admin moves it, swap the rule via UpdatePermissions.
+    if (!rules.allowList.includes(feeCollector)) rules.allowList = [...rules.allowList, feeCollector];
+  }
+
+  const walletSeed = { txHash: seed.txHash, outputIndex: seed.outputIndex };
+  const deployment: VaultDeployment = {
+    config: opts.config,
+    members: opts.members,
+    threshold: opts.threshold,
+    walletSeed,
+    walletTokenName: nftNameFromRef(walletSeed),
+    adminKeyHash: paymentKeyHash(changeAddress),
+    protocol: input.protocol,
+    rules,
+  };
+  const scripts = vaultScripts(deployment, networkId);
+  const parts = walletMintParts({
+    script: scripts.wallet,
+    walletTokenName: deployment.walletTokenName,
+    seedUtxo: toMeshUtxo(seed),
+    datum: walletDatumFor(scripts, {}),
+    admin: { kind: "key", hash: deployment.adminKeyHash },
+    registerScripts: scripts.rules.map((r) => r.script),
+    networkId: networkId as 0 | 1,
+  });
+  return { built: await builder.build(parts, { payer: input.wallet }), deployment };
+}
+
+export type VaultSnapshot = { utxo: UTxO; lovelace: bigint; state: VaultState; scripts: VaultScripts };
+
+/** The vault's state UTxO (the one holding its NFT). */
+export async function fetchVault(input: Pick<CitaxInput, "provider" | "network">, dep: VaultDeployment): Promise<VaultSnapshot> {
+  const scripts = vaultScripts(dep, networkIdOf(input.network));
+  const utxos = await input.provider.fetchAddressUTxOs(scripts.address, scripts.walletPolicy + dep.walletTokenName);
+  const utxo = utxos.find((u) => u.output.plutusData);
+  if (!utxo) throw new Error(`Vault UTxO not found at ${scripts.address}`);
+  return { utxo, lovelace: lovelaceOf(utxo), state: decodeVaultState(scripts, utxo.output.plutusData!), scripts };
+}
+
+/** Deposit lovelace into the vault (spec §5.3). Returns the UNSIGNED tx. */
+export async function depositToVault(input: CitaxInput, dep: VaultDeployment, lovelace: bigint): Promise<BuiltTx> {
+  if (lovelace <= 0n) throw new Error("Deposit must be > 0");
+  const vault = await fetchVault(input, dep);
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const parts = walletDepositParts({
+    script: vault.scripts.wallet,
+    walletUtxo: vault.utxo,
+    datum: walletDatumFor(vault.scripts, vault.state), // spenders unchanged on deposit
+    deposit: [{ unit: "lovelace", quantity: lovelace.toString() }],
+  });
+  return builder.build(parts, { payer: input.wallet });
+}
+
+// ------------------------------------------------------------ Spend
+
+export type VaultSpendOptions = {
+  /** Member key hashes that will sign (at least `threshold`). */
+  signers: string[];
+  /** POSIX ms; default the chain's time. */
+  now?: number;
+  /** Validity window length; default 30 min, clipped by the rules. */
+  ttlMs?: number;
+};
+
+export type VaultInput = CitaxInput & { deployment: VaultDeployment };
+
+/**
+ * Parts of one vault spend: `payouts` (parts that only add outputs) totalling
+ * `payoutLovelace`, the tagged protocol fee, the advanced continuation, every
+ * spender as withdraw-0, both Settings as reference inputs, and the signers.
+ */
+export async function vaultSpendParts(
+  input: VaultInput,
+  payouts: PartEntry[],
+  payoutLovelace: bigint,
+  opts: VaultSpendOptions,
+): Promise<{ parts: PartEntry[]; fee: bigint; validFrom: number; validUntil: number }> {
+  const dep = input.deployment;
+  if (new Set(opts.signers).size < dep.threshold) throw new Error(`Need ${dep.threshold} distinct signers`);
+  const stranger = opts.signers.find((s) => !dep.members.includes(s));
+  if (stranger) throw new Error(`Signer ${stranger} is not a vault member`);
+
+  const networkId = networkIdOf(input.network);
+  const vault = await fetchVault(input, dep);
+  const [configUtxo, protocolUtxo] = await Promise.all([
+    findSettingsUtxo(input.provider, vault.scripts.configRef),
+    findSettingsUtxo(input.provider, dep.protocol),
+  ]);
+  if (!configUtxo) throw new Error("Vault WalletConfig UTxO not found");
+  if (!protocolUtxo) throw new Error("ProtocolSettings UTxO not found");
+  const settings = decodeProtocolSettings(protocolUtxo.output.plutusData!, networkId).state.current;
+  if (settings.paused) throw new Error("Protocol is paused: vault spends are disabled");
+
+  const fee = vaultFeeFor(payoutLovelace, settings);
+  const outflow = payoutLovelace + fee;
+  const remaining = vault.lovelace - outflow;
+  if (remaining < MIN_VAULT_LOVELACE) {
+    throw new Error(`Vault holds ${vault.lovelace} lovelace; spend needs ${outflow} + ${MIN_VAULT_LOVELACE} floor`);
+  }
+
+  // Bounds at slot starts: the stateful rules store and compare them exactly.
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const validFrom = slotStart(builder, opts.now ?? (await chainTime(input.provider)));
+  let until = validFrom + (opts.ttlMs ?? DEFAULT_SPEND_TTL_MS);
+  if (dep.rules.window !== undefined) until = Math.min(until, validFrom + dep.rules.window);
+  if (dep.rules.periodLimit) {
+    const { interval } = dep.rules.periodLimit;
+    until = Math.min(until, (Math.floor(validFrom / interval) + 1) * interval);
+  }
+  const validUntil = slotStart(builder, until);
+  const state = advanceSpenderStates(dep.rules, vault.state, { validFrom, validUntil, netOutflow: outflow });
+
+  const continuation: Asset[] = vault.utxo.output.amount.map((a) =>
+    a.unit === "lovelace" ? { unit: a.unit, quantity: remaining.toString() } : a,
+  );
+  const parts: PartEntry[] = [
+    opts.signers.map((keyHash) => guard.pubKey({ keyHash })),
+    vault.scripts.rules.map((r) => invokeWithdrawalScript(r.script)),
+    validity({ from: validFrom, until: validUntil }),
+    spend.plutus({ utxo: vault.utxo, script: vault.scripts.wallet, redeemer: { data: walletSpendRedeemer() } }),
+    referenceInput({ utxo: configUtxo }),
+    referenceInput({ utxo: protocolUtxo }),
+    ...payouts,
+    fee > 0n &&
+      output({
+        address: settings.feeCollector,
+        value: { lovelace: fee },
+        datum: { type: "inline", data: feeTag(vault.scripts.walletPolicy, dep.walletTokenName) },
+      }),
+    output({
+      label: "wallet",
+      address: vault.utxo.output.address,
+      value: continuation,
+      datum: { type: "inline", data: walletDatumToData(walletDatumFor(vault.scripts, state)) },
+    }),
+  ];
+  return { parts, fee, validFrom, validUntil };
+}
+
+async function buildSpend(input: VaultInput, payouts: PartEntry[], lovelace: bigint, opts: VaultSpendOptions) {
+  const { parts, fee } = await vaultSpendParts(input, payouts, lovelace, opts);
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  return { built: await builder.build(parts, { payer: input.wallet }), fee };
+}
+
+/** Direct payout from the vault (spec §5.4). */
+export async function buildVaultSpendTx(
+  input: VaultInput,
+  payout: { address: string; lovelace: bigint },
+  opts: VaultSpendOptions,
+): Promise<{ built: BuiltTx; fee: bigint }> {
+  if (payout.lovelace <= 0n) throw new Error("Payout must be > 0");
+  return buildSpend(input, [output({ address: payout.address, value: { lovelace: payout.lovelace } })], payout.lovelace, opts);
+}
+
+/**
+ * Atomic payroll fund (spec §5.5): the vault locks a Vesting stream in the same
+ * transaction. The locker defaults to the vault admin's key.
+ */
+export async function buildFundPayrollFromVaultTx(
+  input: VaultInput,
+  terms: Omit<PayrollTerms, "locker"> & { locker?: PayrollTerms["locker"] },
+  opts: VaultSpendOptions,
+): Promise<{ built: BuiltTx; fee: bigint }> {
+  const full = { ...terms, locker: terms.locker ?? { kind: "key" as const, hash: input.deployment.adminKeyHash } };
+  return buildSpend(input, payrollLockParts(full, networkIdOf(input.network)), full.amountLovelace, opts);
+}
+
+/**
+ * Atomic escrow fund (spec §5.7): the vault locks a milestone escrow in the
+ * same transaction. The payer defaults to the vault admin's key.
+ */
+export async function buildFundEscrowFromVaultTx(
+  input: VaultInput,
+  terms: Omit<EscrowTerms, "payer"> & { payer?: EscrowTerms["payer"] },
+  opts: VaultSpendOptions,
+): Promise<{ built: BuiltTx; fee: bigint }> {
+  const full = { ...terms, payer: terms.payer ?? { kind: "key" as const, hash: input.deployment.adminKeyHash } };
+  return buildSpend(
+    input,
+    escrowLockParts(full, input.deployment.protocol, networkIdOf(input.network)),
+    full.amountLovelace,
+    opts,
+  );
+}

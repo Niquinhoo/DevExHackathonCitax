@@ -15,6 +15,7 @@ import type { BuiltTx, UTxO } from "@meshsdk/core";
 import { deserializeTx } from "@meshsdk/core-cst";
 import {
   buildApproveEscrowTx,
+  buildBatchFundPayrollFromVaultTx,
   buildClaimPayrollTx,
   buildFundEscrowFromVaultTx,
   buildFundPayrollFromVaultTx,
@@ -254,6 +255,37 @@ export function liveFundPayroll(
         endTime: t.endTime,
         recoveryTime: t.recoveryTime,
       },
+      { signers: spendSigners(dep, session.paymentKeyHash) },
+    ),
+  );
+}
+
+/**
+ * Atomic multi-recipient batch payroll (spec §5.5.b): funds N employee Vesting
+ * streams in ONE transaction with ONE M-of-N signature round and ONE protocol fee.
+ */
+export function liveBatchFundPayroll(
+  session: ConnectedWalletSession,
+  dep: VaultDeployment,
+  streams: Array<{
+    beneficiaryAddress: string;
+    lovelace: bigint;
+    startTime: number;
+    endTime: number;
+    recoveryTime: number;
+  }>,
+): Promise<LiveProposal> {
+  const ctx = { ...liveContext(session), deployment: dep };
+  return proposalFrom(
+    buildBatchFundPayrollFromVaultTx(
+      ctx,
+      streams.map((t) => ({
+        beneficiary: { kind: "key" as const, hash: paymentKeyHash(t.beneficiaryAddress) },
+        amountLovelace: t.lovelace,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        recoveryTime: t.recoveryTime,
+      })),
       { signers: spendSigners(dep, session.paymentKeyHash) },
     ),
   );

@@ -1,9 +1,10 @@
 use aiken/collection/list
 use aiken/interval.{after, before, between}
-use cardano/address.{Address, Credential}
-use cardano/assets.{AssetName, PolicyId, lovelace_of}
+use cardano/address.{Address, Credential, from_script}
+use cardano/assets.{AssetName, PolicyId, from_lovelace, lovelace_of}
 use cardano/transaction.{
-  InlineDatum, OutputReference, Transaction, placeholder,
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, find_input,
+  placeholder,
 }
 use contracts_library/authorization.{is_authorized}
 use helpers.{
@@ -59,6 +60,8 @@ validator milestone_escrow(
   ) {
     expect Some(datum) = datum_opt
     expect datum.amount_lovelace > 0
+    expect Some(own_input) = find_input(tx.inputs, own_ref)
+    expect lovelace_of(own_input.output.value) >= datum.amount_lovelace
 
     when redeemer is {
       Approve -> {
@@ -80,27 +83,48 @@ validator milestone_escrow(
 
         let expected_tag: Data = EscrowPayoutTag { escrow_ref: own_ref }
 
-        let payee_paid =
-          list.any(
-            tx.outputs,
-            fn(out) {
-              out.address == datum.payee && lovelace_of(out.value) >= expected_payout && out.datum == InlineDatum(
-                expected_tag,
-              )
-            },
-          )
+        if datum.payee == settings.fee_collector {
+          // Anti self-double-satisfaction: when payee and fee_collector are the
+          // same address, sum all tagged outputs to that address and require
+          // at least the full `amount_lovelace` (`expected_payout + fee`).
+          let total_tagged =
+            list.foldl(
+              tx.outputs,
+              0,
+              fn(out, acc) {
+                if out.address == datum.payee && out.datum == InlineDatum(
+                  expected_tag,
+                ) {
+                  acc + lovelace_of(out.value)
+                } else {
+                  acc
+                }
+              },
+            )
+          total_tagged >= datum.amount_lovelace
+        } else {
+          let payee_paid =
+            list.any(
+              tx.outputs,
+              fn(out) {
+                out.address == datum.payee && lovelace_of(out.value) >= expected_payout && out.datum == InlineDatum(
+                  expected_tag,
+                )
+              },
+            )
 
-        let fee_paid =
-          fee == 0 || list.any(
-            tx.outputs,
-            fn(out) {
-              out.address == settings.fee_collector && lovelace_of(out.value) >= fee && out.datum == InlineDatum(
-                expected_tag,
-              )
-            },
-          )
+          let fee_paid =
+            fee == 0 || list.any(
+              tx.outputs,
+              fn(out) {
+                out.address == settings.fee_collector && lovelace_of(out.value) >= fee && out.datum == InlineDatum(
+                  expected_tag,
+                )
+              },
+            )
 
-        payee_paid && fee_paid
+          payee_paid && fee_paid
+        }
       }
 
       Refund ->
@@ -147,7 +171,20 @@ fn run_escrow(
   )
 }
 
+fn mock_escrow_input(own_ref: OutputReference, locked_lovelace: Int) -> Input {
+  Input {
+    output_reference: own_ref,
+    output: Output {
+      address: from_script(test_settings_policy),
+      value: from_lovelace(locked_lovelace),
+      datum: NoDatum,
+      reference_script: None,
+    },
+  }
+}
+
 fn approve_tx(
+  own_ref: OutputReference,
   payout: Int,
   fee: Int,
   tag_ref: OutputReference,
@@ -162,6 +199,7 @@ fn approve_tx(
     }
   Transaction {
     ..placeholder,
+    inputs: [mock_escrow_input(own_ref, 500_000_000)],
     extra_signatories: signers,
     outputs: [mock_tagged_output(test_payee_addr(), payout, tag), ..fee_outputs],
   }
@@ -171,20 +209,21 @@ fn approve_tx(
 test pass_approve_by_payer() {
   let own_ref = mock_output_reference(0)
   // 500 ADA @ 50 bps = 2.5 ADA fee, 497.5 ADA payout
-  let tx = approve_tx(497_500_000, 2_500_000, own_ref, [test_payer_vkh])
+  let tx = approve_tx(own_ref, 497_500_000, 2_500_000, own_ref, [test_payer_vkh])
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
 
 test pass_approve_by_arbiter() {
   let own_ref = mock_output_reference(1)
-  let tx = approve_tx(497_500_000, 2_500_000, own_ref, [test_arbiter_vkh])
+  let tx =
+    approve_tx(own_ref, 497_500_000, 2_500_000, own_ref, [test_arbiter_vkh])
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
 
 test pass_approve_by_script_credential_withdraw_zero() {
   // Demonstrates pluggable Credential: a Smart Wallet / DAO script authorizes via withdraw-0
   let own_ref = mock_output_reference(2)
-  let base_tx = approve_tx(497_500_000, 2_500_000, own_ref, [])
+  let base_tx = approve_tx(own_ref, 497_500_000, 2_500_000, own_ref, [])
   let tx =
     Transaction { ..base_tx, withdrawals: [Pair(test_wallet_cred(), 0)] }
   run_escrow(sample_datum(test_wallet_cred()), Approve, own_ref, tx)
@@ -192,7 +231,8 @@ test pass_approve_by_script_credential_withdraw_zero() {
 
 test fail_approve_by_stranger() fail {
   let own_ref = mock_output_reference(0)
-  let tx = approve_tx(497_500_000, 2_500_000, own_ref, [test_stranger_vkh])
+  let tx =
+    approve_tx(own_ref, 497_500_000, 2_500_000, own_ref, [test_stranger_vkh])
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
 
@@ -202,6 +242,7 @@ test fail_approve_when_paused() fail {
   let tx =
     Transaction {
       ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
       extra_signatories: [test_payer_vkh],
       outputs: [
         mock_tagged_output(test_payee_addr(), 497_500_000, tag),
@@ -215,13 +256,74 @@ test fail_approve_when_paused() fail {
 test fail_approve_double_satisfaction_wrong_ref() fail {
   let own_ref = mock_output_reference(0)
   let other_ref = mock_output_reference(1)
-  let tx = approve_tx(497_500_000, 2_500_000, other_ref, [test_payer_vkh])
+  let tx =
+    approve_tx(own_ref, 497_500_000, 2_500_000, other_ref, [test_payer_vkh])
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
 
 test fail_approve_underpaid_fee() fail {
   let own_ref = mock_output_reference(0)
-  let tx = approve_tx(497_500_000, 2_499_999, own_ref, [test_payer_vkh])
+  let tx =
+    approve_tx(own_ref, 497_500_000, 2_499_999, own_ref, [test_payer_vkh])
+  run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
+}
+
+test fail_approve_self_double_satisfaction_payee_equals_collector() fail {
+  // Attack: payee == fee_collector; attacker tries to pay only 497.5 ADA once
+  // to satisfy both payout and fee -> must FAIL (requires full 500 ADA).
+  let own_ref = mock_output_reference(0)
+  let tag: Data = EscrowPayoutTag { escrow_ref: own_ref }
+  let datum =
+    EscrowDatum {
+      ..sample_datum(test_payer_cred()),
+      payee: test_fee_collector_addr(),
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
+      extra_signatories: [test_payer_vkh],
+      outputs: [mock_tagged_output(test_fee_collector_addr(), 497_500_000, tag)],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_escrow(datum, Approve, own_ref, tx)
+}
+
+test pass_approve_payee_equals_collector_full_amount() {
+  // When payee == fee_collector, total tagged output >= full amount_lovelace passes.
+  let own_ref = mock_output_reference(0)
+  let tag: Data = EscrowPayoutTag { escrow_ref: own_ref }
+  let datum =
+    EscrowDatum {
+      ..sample_datum(test_payer_cred()),
+      payee: test_fee_collector_addr(),
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
+      extra_signatories: [test_payer_vkh],
+      outputs: [mock_tagged_output(test_fee_collector_addr(), 500_000_000, tag)],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_escrow(datum, Approve, own_ref, tx)
+}
+
+test fail_approve_insufficient_locked_utxo() fail {
+  // Spent UTxO carries less lovelace than datum.amount_lovelace -> must FAIL.
+  let own_ref = mock_output_reference(0)
+  let tag: Data = EscrowPayoutTag { escrow_ref: own_ref }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 100_000_000)],
+      extra_signatories: [test_payer_vkh],
+      outputs: [
+        mock_tagged_output(test_payee_addr(), 497_500_000, tag),
+        mock_tagged_output(test_fee_collector_addr(), 2_500_000, tag),
+      ],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
 
@@ -231,6 +333,7 @@ test pass_refund_after_deadline_even_when_paused() {
   let tx =
     Transaction {
       ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
       extra_signatories: [test_payer_vkh],
       validity_range: after(test_deadline),
     }
@@ -244,6 +347,7 @@ test fail_refund_before_deadline_using_upper_bound() fail {
   let tx =
     Transaction {
       ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
       extra_signatories: [test_payer_vkh],
       validity_range: between(test_deadline - 10_000, test_deadline + 60_000),
     }
@@ -255,6 +359,7 @@ test fail_refund_unbounded_before() fail {
   let tx =
     Transaction {
       ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
       extra_signatories: [test_payer_vkh],
       validity_range: before(test_deadline + 60_000),
     }

@@ -1,6 +1,7 @@
-use aiken/interval.{Finite, IntervalBound}
+use aiken/fuzz
+use aiken/interval.{Finite, IntervalBound, after, between}
 use aiken/math
-use cardano/address.{Address}
+use cardano/address.{Address, from_verification_key}
 use cardano/assets.{AssetName, PolicyId}
 use cardano/transaction.{Transaction, ValidityRange}
 use contracts_library/settings/utils.{get_settings_datum}
@@ -61,4 +62,68 @@ pub fn is_after_or_at(range: ValidityRange, target_ms: Int) -> Bool {
       }
     _ -> False
   }
+}
+
+// ----------------------------- PROPERTY / FUZZ TESTS -------------------------
+
+fn fuzz_settings(fee_bps: Int, min_fee_lovelace: Int) -> ProtocolSettings {
+  ProtocolSettings {
+    pause_protocol: False,
+    fee_bps,
+    min_fee_lovelace,
+    fee_collector: from_verification_key(
+      #"22222222222222222222222222222222222222222222222222222222",
+    ),
+  }
+}
+
+test fuzz_compute_fee_respects_floor_and_bps(
+  (amount, fee_bps) via fuzz.both(
+    fuzz.int_between(1, 10_000_000_000_000),
+    fuzz.int_between(0, max_fee_bps),
+  ),
+) {
+  let min_fee = 1_500_000
+  let s = fuzz_settings(fee_bps, min_fee)
+  let fee = compute_fee(amount, s)
+  if fee_bps == 0 {
+    fee == 0
+  } else {
+    fee >= min_fee && fee >= amount * fee_bps / 10_000
+  }
+}
+
+test fuzz_compute_fee_monotonic_in_amount(
+  ((a, delta), fee_bps) via fuzz.both(
+    fuzz.both(
+      fuzz.int_between(1, 1_000_000_000),
+      fuzz.int_between(0, 1_000_000_000),
+    ),
+    fuzz.int_between(1, max_fee_bps),
+  ),
+) {
+  let s = fuzz_settings(fee_bps, 1_500_000)
+  compute_fee(a, s) <= compute_fee(a + delta, s)
+}
+
+test fuzz_compute_fee_zero_or_negative_amount(
+  (amount, fee_bps) via fuzz.both(
+    fuzz.int_between(-1_000_000, 0),
+    fuzz.int_between(0, max_fee_bps),
+  ),
+) {
+  let s = fuzz_settings(fee_bps, 1_500_000)
+  compute_fee(amount, s) == 0
+}
+
+test fuzz_is_after_or_at_strictly_checks_lower_bound(
+  (deadline, offset) via fuzz.both(
+    fuzz.int_between(1_000_000, 2_000_000_000_000),
+    fuzz.int_between(0, 1_000_000),
+  ),
+) {
+  let valid_after = is_after_or_at(after(deadline + offset), deadline)
+  let invalid_spanning =
+    !is_after_or_at(between(deadline - offset - 1, deadline + offset + 1000), deadline)
+  valid_after && invalid_spanning
 }

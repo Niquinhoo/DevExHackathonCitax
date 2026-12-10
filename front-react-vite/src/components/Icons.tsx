@@ -2,7 +2,7 @@ import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
-function base(size = 15): SVGProps<SVGSVGElement> {
+function base(size = 16): SVGProps<SVGSVGElement> {
   return {
     width: size,
     height: size,
@@ -20,8 +20,35 @@ export function IconVault({ size, ...rest }: IconProps) {
   return (
     <svg {...base(size)} {...rest}>
       <rect x="2" y="3" width="12" height="10" rx="2" />
-      <circle cx="8" cy="8" r="2.2" />
-      <path d="M8 5.8v-.8M8 11v-.8M10.2 8h.8M5 8h.8" />
+      <circle cx="8" cy="8" r="2.1" />
+      <path d="M8 5.9v-.8M8 10.9v-.8M10.1 8h.8M5.1 8h.8" />
+    </svg>
+  );
+}
+
+export function IconHome({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M2.5 7.2 8 2.5l5.5 4.7V13a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V7.2Z" />
+      <path d="M6.2 14v-4h3.6v4" />
+    </svg>
+  );
+}
+
+export function IconSend({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M3.5 12.5 12.5 3.5" />
+      <path d="M6 3.5h6.5V10" />
+    </svg>
+  );
+}
+
+export function IconArrowDown({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M8 3v9.5" />
+      <path d="m4.5 9 3.5 3.5L11.5 9" />
     </svg>
   );
 }
@@ -70,6 +97,40 @@ export function IconAudit({ size, ...rest }: IconProps) {
       <circle cx="7.2" cy="7.2" r="4.5" />
       <path d="m10.7 10.7 2.8 2.8" />
       <path d="m5.5 7.2 1.2 1.2 2.4-2.5" />
+    </svg>
+  );
+}
+
+export function IconBell({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M4 6.5a4 4 0 0 1 8 0c0 2.8 1.2 4 1.5 4.5H2.5c.3-.5 1.5-1.7 1.5-4.5Z" />
+      <path d="M6.5 13a1.6 1.6 0 0 0 3 0" />
+    </svg>
+  );
+}
+
+export function IconDownload({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="M8 2.5v7.5M5 7.5 8 10.5l3-3" />
+      <path d="M2.5 12.5h11" />
+    </svg>
+  );
+}
+
+export function IconChevronDown({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="m4 6 4 4 4-4" />
+    </svg>
+  );
+}
+
+export function IconChevronRight({ size, ...rest }: IconProps) {
+  return (
+    <svg {...base(size)} {...rest}>
+      <path d="m6 4 4 4-4 4" />
     </svg>
   );
 }

@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import { CreateVault } from "./components/CreateVault";
 import { Dashboard } from "./components/Dashboard";
 import {
-  IconAudit,
-  IconPlus,
+  IconHome,
   IconPullRequest,
   IconStream,
   IconVault,
@@ -25,11 +24,15 @@ import {
   type Proposal,
   type Vault,
 } from "./lib/api";
-import { buildDemoFixtures } from "./lib/citaxProtocol";
+import { buildDemoFixtures, formatAdaCompact } from "./lib/citaxProtocol";
+import {
+  showVaultNotification,
+  type BeforeInstallPromptEvent,
+} from "./lib/pwa";
 import type { ConnectedWalletSession } from "./lib/wallet";
 import "./App.css";
 
-type ActiveView = "dashboard" | "proposals" | "payroll" | "create" | "audit";
+type ActiveView = "dashboard" | "proposals" | "payroll" | "vaults" | "audit";
 
 function parseInitialRoute(): { view: ActiveView; auditVaultId: string | null } {
   const match = window.location.pathname.match(/^\/audit\/([^/]+)$/);
@@ -48,12 +51,23 @@ export default function App() {
 
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
   const [walletSession, setWalletSession] = useState<ConnectedWalletSession | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
   const [vaults, setVaults] = useState<Vault[]>(fixtures.vaults);
   const [selectedVaultId, setSelectedVaultId] = useState<string>(fixtures.vaults[0].id);
   const [proposals, setProposals] = useState<Proposal[]>(fixtures.proposals);
   const [streams, setStreams] = useState<PayrollStream[]>(fixtures.streams);
   const [escrows, setEscrows] = useState<MilestoneEscrow[]>(fixtures.escrows);
+
+  // Capture PWA install prompt
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
 
   // Sync browser back/forward with /audit/:id
   useEffect(() => {
@@ -66,7 +80,7 @@ export default function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Hydrate from api-rust if online (graceful fallback to interactive preview fixtures if offline)
+  // Hydrate from api-rust if online
   useEffect(() => {
     let active = true;
     apiClient
@@ -115,7 +129,14 @@ export default function App() {
     }
   }
 
-  // --- Mutations (live api-rust + seamless local fallback) ---
+  async function handleInstallApp() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  }
+
+  // --- Mutations ---
 
   async function handleCreateVault(payload: CreateVaultPayload): Promise<Vault> {
     if (apiHealth) {
@@ -147,34 +168,40 @@ export default function App() {
     vaultId: string,
     payload: CreateProposalPayload
   ): Promise<void> {
+    let created: Proposal;
     if (apiHealth) {
-      const created = await apiClient.createProposal(vaultId, payload);
+      created = await apiClient.createProposal(vaultId, payload);
       setProposals((prev) => [created, ...prev]);
-      return;
+    } else {
+      const vault = vaults.find((v) => v.id === vaultId);
+      const signedBy = payload.signer_key_hash ? [payload.signer_key_hash.toLowerCase()] : [];
+      const threshold = vault?.threshold ?? 1;
+      const now = Date.now();
+      created = {
+        id: `prop-${now.toString(36)}`,
+        vault_id: vaultId,
+        kind: payload.kind,
+        description: payload.description,
+        recipient: payload.recipient,
+        amount_lovelace: payload.amount_lovelace,
+        fee_lovelace: payload.fee_lovelace ?? 0,
+        tx_cbor: payload.tx_cbor,
+        tx_hash: null,
+        threshold,
+        signed_by: signedBy,
+        created_by: payload.created_by ?? "Operador",
+        expires_at_ms: payload.expires_at_ms ?? now + 30 * 60_000,
+        status: signedBy.length >= threshold ? "ready" : "pending",
+        created_at_ms: now,
+        updated_at_ms: now,
+      };
+      setProposals((prev) => [created, ...prev]);
     }
-    const vault = vaults.find((v) => v.id === vaultId);
-    const signedBy = payload.signer_key_hash ? [payload.signer_key_hash.toLowerCase()] : [];
-    const threshold = vault?.threshold ?? 1;
-    const now = Date.now();
-    const local: Proposal = {
-      id: `prop-${now.toString(36)}`,
-      vault_id: vaultId,
-      kind: payload.kind,
-      description: payload.description,
-      recipient: payload.recipient,
-      amount_lovelace: payload.amount_lovelace,
-      fee_lovelace: payload.fee_lovelace ?? 0,
-      tx_cbor: payload.tx_cbor,
-      tx_hash: null,
-      threshold,
-      signed_by: signedBy,
-      created_by: payload.created_by ?? "Operador",
-      expires_at_ms: payload.expires_at_ms ?? now + 30 * 60_000,
-      status: signedBy.length >= threshold ? "ready" : "pending",
-      created_at_ms: now,
-      updated_at_ms: now,
-    };
-    setProposals((prev) => [local, ...prev]);
+
+    void showVaultNotification(
+      "Nueva aprobación multisig",
+      `${created.description} (${formatAdaCompact(created.amount_lovelace)}) · ${created.signed_by.length}/${created.threshold} firmas.`
+    );
   }
 
   async function handleSignProposal(
@@ -305,52 +332,46 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand-group">
+          <button
+            type="button"
+            className="brand-group"
+            onClick={() => navigate("dashboard")}
+          >
             <span className="brand-mark">
-              <IconVault size={17} />
+              <IconVault size={16} />
             </span>
-            <div className="brand-title">
-              <span className="brand-name">Citax Vault</span>
-              <span className="brand-sub">Cardano Programmable Treasury</span>
-            </div>
-          </div>
+            <span className="brand-name">Citax Vault</span>
+          </button>
 
-          <nav className="nav-tabs" aria-label="Navegación principal">
+          <nav className="desktop-nav" aria-label="Navegación">
             <button
               type="button"
               className={`nav-tab ${view === "dashboard" ? "active" : ""}`}
               onClick={() => navigate("dashboard")}
             >
-              <IconVault size={14} /> Dashboard
+              Inicio
             </button>
             <button
               type="button"
               className={`nav-tab ${view === "proposals" ? "active" : ""}`}
               onClick={() => navigate("proposals")}
             >
-              <IconPullRequest size={14} /> Bandeja PRs
-              {pendingForActive > 0 && <span className="nav-tab-badge">{pendingForActive}</span>}
+              Aprobaciones
+              {pendingForActive > 0 && <span className="nav-badge">{pendingForActive}</span>}
             </button>
             <button
               type="button"
               className={`nav-tab ${view === "payroll" ? "active" : ""}`}
               onClick={() => navigate("payroll")}
             >
-              <IconStream size={14} /> Nómina & Escrows
+              Pagos
             </button>
             <button
               type="button"
-              className={`nav-tab ${view === "create" ? "active" : ""}`}
-              onClick={() => navigate("create")}
+              className={`nav-tab ${view === "vaults" ? "active" : ""}`}
+              onClick={() => navigate("vaults")}
             >
-              <IconPlus size={14} /> Nueva Bóveda
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${view === "audit" ? "active" : ""}`}
-              onClick={() => navigate("audit", activeVault?.id)}
-            >
-              <IconAudit size={14} /> /audit
+              Bóvedas
             </button>
           </nav>
 
@@ -358,67 +379,26 @@ export default function App() {
             session={walletSession}
             onSessionChange={setWalletSession}
             apiHealth={apiHealth}
+            installPrompt={installPrompt}
+            onInstallApp={handleInstallApp}
           />
         </div>
       </header>
 
-      <main className="page-wrap">
-        {/* Vault Switcher Strip (hidden on create & public standalone audit) */}
-        {view !== "create" && view !== "audit" && vaults.length > 0 && (
-          <div className="vault-bar">
-            <div className="vault-bar-left">
-              <span className="field-hint" style={{ fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>
-                Bóveda activa
-              </span>
-              {vaults.map((v) => {
-                const isSelected = v.id === activeVault.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    className={`btn btn-sm ${isSelected ? "btn-primary" : ""}`}
-                    onClick={() => setSelectedVaultId(v.id)}
-                  >
-                    {v.name}
-                    <span
-                      className="pill"
-                      style={
-                        isSelected
-                          ? { background: "rgba(255,255,255,0.22)", color: "#FFFFFF" }
-                          : undefined
-                      }
-                    >
-                      {v.threshold}/{v.members.length}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => navigate("create")}>
-              <IconPlus size={13} /> Crear otra
-            </button>
-          </div>
-        )}
-
-        {view === "create" && (
-          <CreateVault
-            walletSession={walletSession}
-            onCreateVault={handleCreateVault}
-            onCreatedSuccess={(created) => {
-              setSelectedVaultId(created.id);
-              navigate("dashboard");
-            }}
-          />
-        )}
-
+      <main className="wallet-canvas">
         {view === "dashboard" && activeVault && (
           <Dashboard
+            vaults={vaults}
             vault={activeVault}
+            onSelectVault={setSelectedVaultId}
             proposals={proposals}
+            streams={streams}
+            escrows={escrows}
             walletSession={walletSession}
             onCreateProposal={handleCreateProposal}
             onOpenAudit={(vid) => navigate("audit", vid)}
             onOpenInbox={() => navigate("proposals")}
+            onOpenPayroll={() => navigate("payroll")}
           />
         )}
 
@@ -445,6 +425,24 @@ export default function App() {
           />
         )}
 
+        {view === "vaults" && (
+          <CreateVault
+            vaults={vaults}
+            activeVaultId={activeVault?.id ?? ""}
+            onSelectVault={(id) => {
+              setSelectedVaultId(id);
+              navigate("dashboard");
+            }}
+            onOpenAudit={(id) => navigate("audit", id)}
+            walletSession={walletSession}
+            onCreateVault={handleCreateVault}
+            onCreatedSuccess={(created) => {
+              setSelectedVaultId(created.id);
+              navigate("dashboard");
+            }}
+          />
+        )}
+
         {view === "audit" && (
           <PublicAudit
             vaultId={auditVaultId ?? activeVault?.id ?? "vault-citax-catalyst"}
@@ -459,19 +457,42 @@ export default function App() {
         )}
       </main>
 
-      <footer className="footer">
-        <div className="footer-inner">
-          <span>
-            <strong>Citax Vault</strong> · ContractsLibrary v0.2.0 +{" "}
-            <code className="mono">protocol_fee_guard</code> +{" "}
-            <code className="mono">milestone_escrow</code>
-          </span>
-          <span>
-            Cardano DevX Hackathon 2026 · Red: <strong>{config.network}</strong> · Provider:{" "}
-            <strong>{config.provider}</strong>
-          </span>
-        </div>
-      </footer>
+      {/* Native PWA Mobile Bottom Bar */}
+      <nav className="mobile-nav" aria-label="Navegación móvil">
+        <button
+          type="button"
+          className={`mobile-tab ${view === "dashboard" ? "active" : ""}`}
+          onClick={() => navigate("dashboard")}
+        >
+          <IconHome size={18} />
+          <span>Inicio</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-tab ${view === "proposals" ? "active" : ""}`}
+          onClick={() => navigate("proposals")}
+        >
+          <IconPullRequest size={18} />
+          <span>Firmas</span>
+          {pendingForActive > 0 && <span className="mobile-badge">{pendingForActive}</span>}
+        </button>
+        <button
+          type="button"
+          className={`mobile-tab ${view === "payroll" ? "active" : ""}`}
+          onClick={() => navigate("payroll")}
+        >
+          <IconStream size={18} />
+          <span>Pagos</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-tab ${view === "vaults" ? "active" : ""}`}
+          onClick={() => navigate("vaults")}
+        >
+          <IconVault size={18} />
+          <span>Bóvedas</span>
+        </button>
+      </nav>
     </div>
   );
 }

@@ -1,28 +1,57 @@
 import { useEffect, useState } from "react";
-import { cardanoscanAddressUrl, cardanoscanTxUrl, missingConfig } from "../config";
-import type { CreateProposalPayload, Proposal, Vault } from "../lib/api";
-import { formatAdaCompact, shortHash } from "../lib/citaxProtocol";
+import { cardanoscanAddressUrl, missingConfig } from "../config";
+import type {
+  CreateProposalPayload,
+  MilestoneEscrow,
+  PayrollStream,
+  Proposal,
+  Vault,
+} from "../lib/api";
+import { computeVestedPreview, formatAdaCompact, shortHash } from "../lib/citaxProtocol";
 import { fetchAddressBalanceLovelace } from "../lib/provider";
 import type { ConnectedWalletSession } from "../lib/wallet";
-import { IconAudit, IconCopy, IconExternal, IconRefresh, IconShield } from "./Icons";
+import {
+  IconArrowDown,
+  IconAudit,
+  IconChevronDown,
+  IconChevronRight,
+  IconCopy,
+  IconExternal,
+  IconPullRequest,
+  IconRefresh,
+  IconSend,
+  IconShield,
+  IconStream,
+  IconX,
+} from "./Icons";
 import { PreFlightSimulator } from "./PreFlightSimulator";
 
 interface DashboardProps {
+  vaults: Vault[];
   vault: Vault;
+  onSelectVault: (id: string) => void;
   proposals: Proposal[];
+  streams: PayrollStream[];
+  escrows: MilestoneEscrow[];
   walletSession: ConnectedWalletSession | null;
   onCreateProposal: (vaultId: string, payload: CreateProposalPayload) => Promise<void>;
   onOpenAudit: (vaultId: string) => void;
   onOpenInbox: () => void;
+  onOpenPayroll: () => void;
 }
 
 export function Dashboard({
+  vaults,
   vault,
+  onSelectVault,
   proposals,
+  streams,
+  escrows,
   walletSession,
   onCreateProposal,
   onOpenAudit,
   onOpenInbox,
+  onOpenPayroll,
 }: DashboardProps) {
   const fallbackBalanceAda = vault.kind === "smart_account" ? 1_250 : 28_400;
   const [liveBalance, setLiveBalance] = useState<{
@@ -31,14 +60,18 @@ export function Dashboard({
     utxoCount: number;
   } | null>(null);
   const [loadingBalance, setLoadingBalance] = useState(false);
+  const [showSendSheet, setShowSendSheet] = useState(false);
+  const [showDepositSheet, setShowDepositSheet] = useState(false);
   const [depositAda, setDepositAda] = useState("250");
-  const [depositNotice, setDepositNotice] = useState("");
-  const [copied, setCopied] = useState(false);
+  const [depositNote, setDepositNote] = useState("");
+  const [copiedAddr, setCopiedAddr] = useState(false);
 
   const vaultProposals = proposals.filter((p) => p.vault_id === vault.id);
-  const pendingCount = vaultProposals.filter(
+  const vaultStreams = streams.filter((s) => s.vault_id === vault.id);
+  const vaultEscrows = escrows.filter((e) => e.vault_id === vault.id);
+  const pendingProposals = vaultProposals.filter(
     (p) => p.status === "pending" || p.status === "ready"
-  ).length;
+  );
 
   async function refreshOnChainBalance() {
     if (missingConfig().length > 0) return;
@@ -79,151 +112,302 @@ export function Dashboard({
   }, [vault.wallet_address]);
 
   const currentLive = liveBalance?.address === vault.wallet_address ? liveBalance : null;
-  const liveBalanceLovelace = currentLive ? currentLive.lovelace : null;
-  const utxoCount = currentLive ? currentLive.utxoCount : null;
+  const effectiveBalanceAda = currentLive
+    ? Number(currentLive.lovelace) / 1_000_000
+    : fallbackBalanceAda;
 
-  const effectiveBalanceAda =
-    liveBalanceLovelace !== null ? Number(liveBalanceLovelace) / 1_000_000 : fallbackBalanceAda;
+  async function copyAddress() {
+    await navigator.clipboard.writeText(vault.wallet_address).catch(() => {});
+    setCopiedAddr(true);
+    setTimeout(() => setCopiedAddr(false), 1500);
+  }
 
-  function handleQuickDeposit(e: React.FormEvent) {
+  function handleDepositSubmit(e: React.FormEvent) {
     e.preventDefault();
     const amount = Number(depositAda);
     if (!Number.isFinite(amount) || amount <= 0) return;
-    if (!walletSession) {
-      setDepositNotice(
-        `Conectá tu wallet CIP-30 (preprod) para firmar el depósito de ${amount.toLocaleString("en-US")} ADA hacia ${shortHash(vault.wallet_address, 14, 8)}.`
-      );
-      return;
-    }
-    setDepositNotice(
-      `Depósito preparado (${amount.toLocaleString("en-US")} ADA desde ${walletSession.name}). Se enviará con depositToVault al integrar el deploy de preprod.`
+    setDepositNote(
+      walletSession
+        ? `Depósito de ${amount.toLocaleString("en-US")} ADA listo para firmar con ${walletSession.name}.`
+        : `Conectá tu wallet CIP-30 o enviá ${amount.toLocaleString("en-US")} tADA a la dirección de arriba.`
     );
   }
 
-  async function copyAuditLink() {
-    const url = `${window.location.origin}/audit/${vault.id}`;
-    await navigator.clipboard.writeText(url).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  }
-
-  const activeGuardrailCount = [
-    true, // protocol_fee_guard always active
-    Boolean(vault.rules.per_tx_limit_lovelace),
-    Boolean(vault.rules.period_limit_lovelace),
-    Boolean(vault.rules.cooldown_ms),
-    Boolean(vault.rules.allow_list && vault.rules.allow_list.length > 0),
-    Boolean(vault.rules.fee_cap_lovelace),
-  ].filter(Boolean).length;
-
   return (
-    <div className="stack-lg">
-      {/* Header */}
-      <div className="page-head">
-        <div>
-          <div className="kicker">
-            {vault.kind === "treasury"
-              ? "Main Treasury · Multisig M-de-N"
-              : "Operating Smart Account · 1-de-1 con Guardrails"}
+    <div className="stack-md">
+      {/* HERO WALLET CARD */}
+      <section className="hero-card">
+        <div className="hero-top">
+          <div className="select-wrap">
+            <select
+              className="vault-switcher-select"
+              aria-label="Seleccionar bóveda"
+              value={vault.id}
+              onChange={(e) => onSelectVault(e.target.value)}
+            >
+              {vaults.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+            <IconChevronDown size={14} className="select-icon" />
           </div>
-          <h1 className="page-title">{vault.name}</h1>
-          <p className="page-subtitle">
-            Control operativo en vivo con políticas <code className="mono">withdraw-0</code>{" "}
-            verificables on-chain y transparencia pública instantánea.
-          </p>
-        </div>
-        <div className="row-wrap">
-          <button type="button" className="btn" onClick={copyAuditLink}>
-            <IconCopy size={14} />
-            {copied ? "Link copiado" : "Copiar /audit"}
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => onOpenAudit(vault.id)}>
-            <IconAudit size={14} />
-            Portal Público
-          </button>
-        </div>
-      </div>
 
-      {/* 4 Key Metrics */}
-      <div className="grid-4">
-        <div className="metric-card">
-          <div className="row-between">
-            <span className="metric-label">Saldo en Bóveda</span>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="pill cobalt">
+              {vault.kind === "treasury"
+                ? `Multisig ${vault.threshold}/${vault.members.length}`
+                : "Tarjeta 1/1"}
+            </span>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ padding: 3 }}
-              onClick={refreshOnChainBalance}
+              className="icon-circle-btn"
+              onClick={() => void refreshOnChainBalance()}
               disabled={loadingBalance}
-              title="Consultar saldo en preprod"
+              title="Actualizar saldo"
+              aria-label="Actualizar saldo"
             >
               <IconRefresh size={13} />
             </button>
           </div>
-          <div className="metric-value">
+        </div>
+
+        <div className="balance-block">
+          <span className="balance-label">Saldo disponible</span>
+          <div className="balance-amount">
             {formatAdaCompact(BigInt(Math.round(effectiveBalanceAda * 1_000_000)))}
           </div>
-          <span className="metric-sub">
-            {liveBalanceLovelace !== null
-              ? `En vivo (${utxoCount ?? 0} UTxOs en ${vault.network})`
-              : "Saldo de referencia (preview)"}
-          </span>
-        </div>
-
-        <div className="metric-card">
-          <span className="metric-label">Quórum Multisig</span>
-          <div className="metric-value">
-            {vault.threshold} / {vault.members.length}
+          <div className="balance-sub">
+            <span className="mono">{shortHash(vault.wallet_address, 12, 8)}</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: "2px 6px" }}
+              onClick={() => void copyAddress()}
+            >
+              <IconCopy size={12} />
+              {copiedAddr ? "Copiada" : "Copiar"}
+            </button>
           </div>
-          <span className="metric-sub">
-            {vault.threshold > 1 ? "Firmas parciales CIP-30" : "Operación autónoma 1 firma"}
-          </span>
         </div>
 
-        <div className="metric-card">
-          <span className="metric-label">Guardrails Activos</span>
-          <div className="metric-value">{activeGuardrailCount} scripts</div>
-          <span className="metric-sub">
-            Fee protocolo: {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
-          </span>
-        </div>
-
-        <div className="metric-card">
-          <span className="metric-label">Bandeja de Firmas</span>
-          <div className="metric-value">{pendingCount}</div>
+        {/* 4 Virtual Wallet Quick Actions */}
+        <div className="quick-actions">
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ alignSelf: "flex-start", padding: "2px 0", color: "var(--primary)" }}
-            onClick={onOpenInbox}
+            className="quick-btn primary-action"
+            onClick={() => setShowSendSheet(true)}
           >
-            Ver propuestas pendientes →
+            <span className="quick-icon">
+              <IconSend size={16} />
+            </span>
+            <span>Enviar</span>
+          </button>
+
+          <button
+            type="button"
+            className="quick-btn"
+            onClick={() => {
+              setDepositNote("");
+              setShowDepositSheet(true);
+            }}
+          >
+            <span className="quick-icon">
+              <IconArrowDown size={16} />
+            </span>
+            <span>Depositar</span>
+          </button>
+
+          <button type="button" className="quick-btn" onClick={onOpenPayroll}>
+            <span className="quick-icon">
+              <IconStream size={16} />
+            </span>
+            <span>Pagos</span>
+          </button>
+
+          <button type="button" className="quick-btn" onClick={() => onOpenAudit(vault.id)}>
+            <span className="quick-icon">
+              <IconAudit size={16} />
+            </span>
+            <span>Auditar</span>
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* Asymmetric Main Grid: Left = Pre-Flight Simulator + Deposit | Right = Dark Inset Proof + Policies */}
-      <div className="grid-asym">
-        <div className="stack-md">
-          <PreFlightSimulator
-            vault={vault}
-            vaultBalanceAda={effectiveBalanceAda}
-            walletSession={walletSession}
-            onCreateProposal={onCreateProposal}
-          />
+      {/* PENDING MULTISIG ACTION BANNER */}
+      {pendingProposals.length > 0 && (
+        <button type="button" className="action-banner" onClick={onOpenInbox}>
+          <div className="row-main">
+            <span className="row-icon cobalt">
+              <IconPullRequest size={16} />
+            </span>
+            <div className="row-text">
+              <span className="row-title">
+                {pendingProposals.length === 1
+                  ? "1 aprobación pendiente"
+                  : `${pendingProposals.length} aprobaciones pendientes`}
+              </span>
+              <span className="row-sub">
+                Revisá y firmá propuestas multisig de {vault.name}
+              </span>
+            </div>
+          </div>
+          <IconChevronRight size={16} style={{ color: "var(--primary)", flexShrink: 0 }} />
+        </button>
+      )}
+
+      {/* CLEAN RECENT ACTIVITY LIST */}
+      <section className="section-card">
+        <div className="section-card-head">
+          <span className="section-card-title">Actividad y compromisos</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenPayroll}>
+            Ver todo
+          </button>
         </div>
 
-        <div className="stack-md">
-          {/* Dark Inset On-Chain Identity */}
+        {vaultProposals.length === 0 && vaultStreams.length === 0 && vaultEscrows.length === 0 ? (
+          <div className="list-row">
+            <span className="row-sub">Todavía no hay movimientos en esta bóveda.</span>
+          </div>
+        ) : (
+          <>
+            {vaultProposals.slice(0, 2).map((p) => (
+              <div
+                key={p.id}
+                className="list-row clickable"
+                onClick={onOpenInbox}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") onOpenInbox();
+                }}
+              >
+                <div className="row-main">
+                  <span className="row-icon cobalt">
+                    <IconPullRequest size={15} />
+                  </span>
+                  <div className="row-text">
+                    <span className="row-title">{p.description}</span>
+                    <span className="row-sub">
+                      Firmas {p.signed_by.length}/{p.threshold} · {p.kind}
+                    </span>
+                  </div>
+                </div>
+                <div className="row-right">
+                  <strong className="tabular">{formatAdaCompact(p.amount_lovelace)}</strong>
+                  <span className={`pill ${p.status === "ready" || p.status === "submitted" ? "ok" : "cobalt"}`}>
+                    {p.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+
+            {vaultStreams.slice(0, 2).map((s) => {
+              const v = computeVestedPreview(s);
+              return (
+                <div
+                  key={s.id}
+                  className="list-row clickable"
+                  onClick={onOpenPayroll}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") onOpenPayroll();
+                  }}
+                >
+                  <div className="row-main">
+                    <span className="row-icon">
+                      <IconStream size={15} />
+                    </span>
+                    <div className="row-text">
+                      <span className="row-title">{s.beneficiary_alias}</span>
+                      <span className="row-sub">
+                        Nómina Vesting · {v.progressPct.toFixed(0)}% devengado
+                      </span>
+                    </div>
+                  </div>
+                  <div className="row-right">
+                    <strong className="tabular">{formatAdaCompact(s.total_lovelace)}</strong>
+                    <span className="pill">{s.status}</span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {vaultEscrows.slice(0, 2).map((e) => (
+              <div
+                key={e.id}
+                className="list-row clickable"
+                onClick={onOpenPayroll}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") onOpenPayroll();
+                }}
+              >
+                <div className="row-main">
+                  <span className="row-icon">
+                    <IconShield size={15} />
+                  </span>
+                  <div className="row-text">
+                    <span className="row-title">{e.title}</span>
+                    <span className="row-sub">Escrow · {e.payee_alias}</span>
+                  </div>
+                </div>
+                <div className="row-right">
+                  <strong className="tabular">{formatAdaCompact(e.amount_lovelace)}</strong>
+                  <span className="pill">{e.status}</span>
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+
+      {/* COLLAPSIBLE ON-CHAIN & GUARDRAILS DETAILS (Hidden by default for calm UX) */}
+      <details className="tech-details">
+        <summary>
+          <span className="row-wrap" style={{ gap: 6 }}>
+            <IconShield size={14} />
+            Reglas de seguridad y datos on-chain
+          </span>
+          <IconChevronDown size={14} />
+        </summary>
+        <div className="tech-details-body">
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="pill cobalt">
+              Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
+            </span>
+            {vault.rules.per_tx_limit_lovelace && (
+              <span className="pill">
+                Tope/tx: {formatAdaCompact(vault.rules.per_tx_limit_lovelace)}
+              </span>
+            )}
+            {vault.rules.period_limit_lovelace && (
+              <span className="pill">
+                Período: {formatAdaCompact(vault.rules.period_limit_lovelace)}
+              </span>
+            )}
+            {vault.rules.cooldown_ms && (
+              <span className="pill">
+                Cooldown: {Math.round(vault.rules.cooldown_ms / 60_000)}m
+              </span>
+            )}
+            {vault.rules.allow_list && vault.rules.allow_list.length > 0 && (
+              <span className="pill">
+                Allowlist: {vault.rules.allow_list.length} dir.
+              </span>
+            )}
+          </div>
+
           <div className="code-panel">
             <div className="code-head">
-              <span>on-chain/vault-identity.cardano</span>
+              <span>{vault.id}</span>
               <span>{vault.network}</span>
             </div>
-            <div className="code-body stack-sm">
+            <div className="code-body">
               <div className="code-kv">
-                <span className="code-k">vault_id</span>
-                <span className="code-v">{vault.id}</span>
                 <span className="code-k">wallet_address</span>
                 <span className="code-v">
                   <a
@@ -232,116 +416,99 @@ export function Dashboard({
                     rel="noopener noreferrer"
                     style={{ color: "#6AA8FF" }}
                   >
-                    {shortHash(vault.wallet_address, 16, 10)} <IconExternal size={11} />
+                    {shortHash(vault.wallet_address, 18, 10)} <IconExternal size={11} />
                   </a>
                 </span>
                 <span className="code-k">wallet_policy</span>
-                <span className="code-v">{shortHash(vault.wallet_policy, 16, 10)}</span>
+                <span className="code-v">{shortHash(vault.wallet_policy, 18, 10)}</span>
                 <span className="code-k">settings_nft</span>
-                <span className="code-v">{shortHash(vault.settings_policy, 16, 10)}</span>
-                {vault.tx_hash && (
-                  <>
-                    <span className="code-k">deploy_tx</span>
-                    <span className="code-v">
-                      <a
-                        href={cardanoscanTxUrl(vault.tx_hash)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: "#6AA8FF" }}
-                      >
-                        {shortHash(vault.tx_hash, 14, 8)} <IconExternal size={11} />
-                      </a>
-                    </span>
-                  </>
-                )}
+                <span className="code-v">{shortHash(vault.settings_policy, 18, 10)}</span>
+                <span className="code-k">firmantes</span>
+                <span className="code-v">
+                  {vault.members.map((m) => m.alias).join(" · ")}
+                </span>
               </div>
             </div>
           </div>
+        </div>
+      </details>
 
-          {/* Active Rules Summary */}
-          <div className="card stack-sm">
-            <div className="row-wrap" style={{ gap: 6 }}>
-              <IconShield size={15} style={{ color: "var(--primary)" }} />
-              <h3 className="card-title" style={{ margin: 0 }}>
-                Políticas On-Chain & Miembros
-              </h3>
-            </div>
-            <div className="table-wrap">
-              <table className="data-table">
-                <tbody>
-                  <tr>
-                    <td className="muted">Límite por tx</td>
-                    <td className="tabular" style={{ fontWeight: 600 }}>
-                      {vault.rules.per_tx_limit_lovelace
-                        ? formatAdaCompact(vault.rules.per_tx_limit_lovelace)
-                        : "Sin límite"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="muted">Límite por período</td>
-                    <td className="tabular" style={{ fontWeight: 600 }}>
-                      {vault.rules.period_limit_lovelace
-                        ? formatAdaCompact(vault.rules.period_limit_lovelace)
-                        : "Desactivado"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="muted">Cooldown</td>
-                    <td className="tabular" style={{ fontWeight: 600 }}>
-                      {vault.rules.cooldown_ms
-                        ? `${Math.round(vault.rules.cooldown_ms / 60_000)} min`
-                        : "Sin cooldown"}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="muted">Allowlist</td>
-                    <td style={{ fontWeight: 600 }}>
-                      {vault.rules.allow_list && vault.rules.allow_list.length > 0
-                        ? `${vault.rules.allow_list.length} direcciones`
-                        : "Abierta"}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+      {/* SEND SHEET (with inline Pre-Flight Simulator) */}
+      {showSendSheet && (
+        <PreFlightSimulator
+          vault={vault}
+          vaultBalanceAda={effectiveBalanceAda}
+          walletSession={walletSession}
+          onCreateProposal={onCreateProposal}
+          onClose={() => setShowSendSheet(false)}
+        />
+      )}
+
+      {/* DEPOSIT SHEET */}
+      {showDepositSheet && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Depositar ADA"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDepositSheet(false);
+          }}
+        >
+          <form className="sheet-card" onSubmit={handleDepositSubmit}>
+            <div className="row-between">
+              <h2 style={{ fontSize: 18 }}>Depositar en {vault.name}</h2>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={() => setShowDepositSheet(false)}
+                aria-label="Cerrar"
+              >
+                <IconX size={14} />
+              </button>
             </div>
 
-            <div className="stack-sm" style={{ marginTop: 6 }}>
-              {vault.members.map((m) => (
-                <div key={m.key_hash} className="row-between" style={{ fontSize: 12.5 }}>
-                  <strong>{m.alias}</strong>
-                  <span className="pill mono" style={{ fontSize: 11 }}>
-                    {shortHash(m.key_hash, 10, 6)}
-                  </span>
-                </div>
-              ))}
+            <div className="code-panel">
+              <div className="code-head">
+                <span>Dirección de bóveda ({vault.network})</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: "2px 8px", fontSize: 11 }}
+                  onClick={() => void copyAddress()}
+                >
+                  <IconCopy size={11} /> {copiedAddr ? "Copiada" : "Copiar"}
+                </button>
+              </div>
+              <div className="code-body">{vault.wallet_address}</div>
             </div>
-          </div>
 
-          {/* Quick Deposit */}
-          <form className="card stack-sm" onSubmit={handleQuickDeposit}>
-            <h3 className="card-title">Depósito Rápido a Bóveda</h3>
-            <p className="card-desc">
-              Agrega tADA preservando el NFT de la <code className="mono">Smart Wallet</code> y sus
-              reglas activas (<code className="mono">depositToVault</code>).
-            </p>
-            <div className="row-wrap">
+            <div className="field">
+              <label htmlFor="depAda">Monto a depositar (ADA)</label>
               <input
+                id="depAda"
                 type="number"
                 min={2}
                 step="any"
-                className="input tabular"
-                style={{ flex: 1 }}
+                className="input amount-input"
                 value={depositAda}
                 onChange={(e) => setDepositAda(e.target.value)}
+                required
               />
-              <button type="submit" className="btn btn-ink">
-                Depositar ADA
+            </div>
+
+            {depositNote && <div className="note-box">{depositNote}</div>}
+
+            <div className="row-between">
+              <span className="field-hint">Preserva el NFT y las reglas activas.</span>
+              <button type="submit" className="btn btn-primary">
+                <IconArrowDown size={14} />
+                Preparar depósito
               </button>
             </div>
-            {depositNotice && <div className="note-box">{depositNotice}</div>}
           </form>
         </div>
-      </div>
+      )}
     </div>
   );
 }

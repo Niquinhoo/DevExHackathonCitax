@@ -1,0 +1,528 @@
+import type {
+  MilestoneEscrow,
+  PayrollStream,
+  Proposal,
+  Vault,
+  VaultKind,
+  VaultRules,
+} from "./api";
+
+/**
+ * Pure Citax Vault protocol math, presets, Pre-Flight withdraw-0 policy simulator,
+ * and deterministic demo/adapter helpers aligned 1-to-1 with `spec/citax-vault.md`
+ * and `citax-offchain-api` (T-2.2).
+ */
+
+export const DEFAULT_PROTOCOL_FEE_BPS = 50; // 0.50%
+export const DEFAULT_MIN_FEE_LOVELACE = 1_500_000n; // 1.5 ADA min-UTxO floor for inline FeeTag datum
+export const MAX_PROTOCOL_FEE_BPS = 500; // Hard on-chain cap (5.00%)
+
+export interface VaultPreset {
+  id: "startup-treasury" | "catalyst-milestone" | "employee-smart-card";
+  kicker: string;
+  name: string;
+  tagline: string;
+  kind: VaultKind;
+  defaultThreshold: number;
+  defaultMembers: Array<{ alias: string; role: string }>;
+  rules: VaultRules;
+  activeScripts: string[];
+}
+
+export const VAULT_PRESETS: VaultPreset[] = [
+  {
+    id: "startup-treasury",
+    kicker: "Dominio 3 · Multisig & Treasury",
+    name: "Startup Treasury (2-de-3)",
+    tagline:
+      "Bóveda compartida M-de-N con firmas parciales coordinadas, tope de fee y protocolo fee guard on-chain.",
+    kind: "treasury",
+    defaultThreshold: 2,
+    defaultMembers: [
+      { alias: "Founder 1 (Admin)", role: "founder" },
+      { alias: "Founder 2", role: "founder" },
+      { alias: "CFO / Advisor", role: "signer" },
+    ],
+    rules: {
+      per_tx_limit_lovelace: 25_000_000_000, // 25,000 ADA
+      fee_cap_lovelace: 2_500_000, // 2.5 ADA tx fee cap
+      protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
+      allow_list: [],
+    },
+    activeScripts: ["smart_wallet", "fee_cap", "protocol_fee_guard"],
+  },
+  {
+    id: "catalyst-milestone",
+    kicker: "Dominio 3 · Catalyst Proof-of-Treasury",
+    name: "Catalyst Milestone Vault",
+    tagline:
+      "Tesorería 2-de-3 optimizada para equipos financiados por Catalyst: nómina lineal Vesting + escrows auditables.",
+    kind: "treasury",
+    defaultThreshold: 2,
+    defaultMembers: [
+      { alias: "Lead Dev", role: "founder" },
+      { alias: "Operations", role: "founder" },
+      { alias: "Community Arbiter", role: "arbiter" },
+    ],
+    rules: {
+      per_tx_limit_lovelace: 15_000_000_000, // 15,000 ADA
+      period_limit_lovelace: 40_000_000_000, // 40,000 ADA / 30d
+      period_ms: 30 * 24 * 60 * 60 * 1000,
+      fee_cap_lovelace: 2_500_000,
+      protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
+      allow_list: [],
+    },
+    activeScripts: [
+      "smart_wallet",
+      "lovelace_spending_limit",
+      "lovelace_spending_period_limit",
+      "protocol_fee_guard",
+      "vesting",
+      "milestone_escrow",
+    ],
+  },
+  {
+    id: "employee-smart-card",
+    kicker: "Dominio 4 · Business Smart Account",
+    name: "Employee / AI Agent Card (1-de-1)",
+    tagline:
+      "Cuenta operativa delegada: el operador gasta con 1 firma bajo límites inviolables impuestos on-chain por el admin.",
+    kind: "smart_account",
+    defaultThreshold: 1,
+    defaultMembers: [{ alias: "Operador / Agente", role: "operator" }],
+    rules: {
+      per_tx_limit_lovelace: 150_000_000, // 150 ADA por tx
+      period_limit_lovelace: 500_000_000, // 500 ADA por semana
+      period_ms: 7 * 24 * 60 * 60 * 1000,
+      cooldown_ms: 60 * 60 * 1000, // 1 hora entre pagos
+      fee_cap_lovelace: 1_500_000,
+      protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
+      allow_list: [],
+    },
+    activeScripts: [
+      "smart_wallet",
+      "lovelace_spending_limit",
+      "lovelace_spending_period_limit",
+      "spending_window",
+      "full_recipient_allow_list",
+      "fee_cap",
+      "protocol_fee_guard",
+    ],
+  },
+];
+
+/**
+ * Exact mirror of `on-chain/lib/protocol_settings.ak::compute_fee`.
+ */
+export function computeProtocolFee(
+  netOutflowLovelace: bigint,
+  feeBps: number = DEFAULT_PROTOCOL_FEE_BPS,
+  minFeeLovelace: bigint = DEFAULT_MIN_FEE_LOVELACE
+): bigint {
+  if (feeBps <= 0 || netOutflowLovelace <= 0n) return 0n;
+  const clampedBps = BigInt(Math.min(feeBps, MAX_PROTOCOL_FEE_BPS));
+  const raw = (netOutflowLovelace * clampedBps) / 10_000n;
+  return raw > minFeeLovelace ? raw : minFeeLovelace;
+}
+
+/**
+ * Exact mirror of `off-chain/src/payroll.ts::computeVestedPreview`.
+ */
+export function computeVestedPreview(
+  stream: Pick<PayrollStream, "total_lovelace" | "start_time_ms" | "end_time_ms">,
+  nowMs: number = Date.now()
+): {
+  vestedLovelace: bigint;
+  remainingLovelace: bigint;
+  progressPct: number;
+} {
+  const total = BigInt(stream.total_lovelace);
+  if (nowMs <= stream.start_time_ms) {
+    return { vestedLovelace: 0n, remainingLovelace: total, progressPct: 0 };
+  }
+  if (nowMs >= stream.end_time_ms || stream.end_time_ms <= stream.start_time_ms) {
+    return { vestedLovelace: total, remainingLovelace: 0n, progressPct: 100 };
+  }
+  const elapsed = BigInt(nowMs - stream.start_time_ms);
+  const duration = BigInt(stream.end_time_ms - stream.start_time_ms);
+  const vested = (total * elapsed) / duration;
+  const pct = Math.min(100, Math.max(0, Number((elapsed * 10000n) / duration) / 100));
+  return {
+    vestedLovelace: vested,
+    remainingLovelace: total - vested,
+    progressPct: pct,
+  };
+}
+
+export interface PreFlightInput {
+  amountAda: number;
+  recipient: string;
+  spentInCurrentPeriodAda: number;
+  minutesSinceLastSpend: number;
+  estimatedTxFeeAda: number;
+  protocolPaused: boolean;
+  vaultBalanceAda: number;
+}
+
+export interface PreFlightCheck {
+  rule: string;
+  script: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface PreFlightReport {
+  allPassed: boolean;
+  amountLovelace: bigint;
+  protocolFeeLovelace: bigint;
+  totalVaultOutflowLovelace: bigint;
+  checks: PreFlightCheck[];
+}
+
+/**
+ * Pre-Flight Policy Simulator (Innovación 2):
+ * Evaluates every active ContractsLibrary withdraw-0 guardrail + protocol_fee_guard
+ * in the client BEFORE invoking CIP-30 wallet signing.
+ */
+export function simulatePreFlight(vault: Vault, input: PreFlightInput): PreFlightReport {
+  const amountLovelace = BigInt(Math.max(0, Math.round(input.amountAda * 1_000_000)));
+  const feeBps = vault.rules.protocol_fee_bps ?? DEFAULT_PROTOCOL_FEE_BPS;
+  const protocolFeeLovelace = computeProtocolFee(amountLovelace, feeBps);
+  const totalVaultOutflowLovelace = amountLovelace + protocolFeeLovelace;
+  const balanceLovelace = BigInt(Math.max(0, Math.round(input.vaultBalanceAda * 1_000_000)));
+
+  const checks: PreFlightCheck[] = [];
+
+  // 1. Protocol pause guard
+  checks.push({
+    rule: "Estado del Protocolo",
+    script: "protocol_fee_guard",
+    passed: !input.protocolPaused,
+    detail: input.protocolPaused
+      ? "ProtocolSettings.pause_protocol = True. Los gastos desde bóveda están pausados."
+      : `Protocolo activo · fee ${feeBps / 100}% (mín. 1.50 ADA con FeeTag anti-double-satisfaction).`,
+  });
+
+  // 2. Balance sufficiency (+ 2 ADA minUTxO continuation reserve)
+  const minContinuation = 2_000_000n;
+  const hasFunds =
+    amountLovelace > 0n && balanceLovelace >= totalVaultOutflowLovelace + minContinuation;
+  checks.push({
+    rule: "Liquidez + reserva min-UTxO (2 ADA)",
+    script: "smart_wallet",
+    passed: hasFunds,
+    detail:
+      amountLovelace <= 0n
+        ? "Ingresá un monto mayor a 0 ADA."
+        : hasFunds
+          ? `Saldo suficiente (${input.vaultBalanceAda.toFixed(2)} ADA) para cubrir salida + fee + continuación.`
+          : `Faltan ${(
+              Number(totalVaultOutflowLovelace + minContinuation - balanceLovelace) / 1_000_000
+            ).toFixed(2)} ADA en la bóveda.`,
+  });
+
+  // 3. Per-tx spending limit
+  if (vault.rules.per_tx_limit_lovelace != null && vault.rules.per_tx_limit_lovelace > 0) {
+    const limit = BigInt(vault.rules.per_tx_limit_lovelace);
+    const ok = totalVaultOutflowLovelace <= limit;
+    checks.push({
+      rule: "Límite por transacción",
+      script: "lovelace_spending_limit",
+      passed: ok,
+      detail: ok
+        ? `Dentro del tope de ${(Number(limit) / 1_000_000).toLocaleString("en-US")} ADA por tx.`
+        : `Excede el tope por tx en ${(
+            Number(totalVaultOutflowLovelace - limit) / 1_000_000
+          ).toFixed(2)} ADA.`,
+    });
+  }
+
+  // 4. Rolling period limit
+  if (vault.rules.period_limit_lovelace != null && vault.rules.period_limit_lovelace > 0) {
+    const periodLimit = BigInt(vault.rules.period_limit_lovelace);
+    const spentSoFar = BigInt(Math.max(0, Math.round(input.spentInCurrentPeriodAda * 1_000_000)));
+    const projected = spentSoFar + totalVaultOutflowLovelace;
+    const ok = projected <= periodLimit;
+    checks.push({
+      rule: "Límite acumulado por período",
+      script: "lovelace_spending_period_limit",
+      passed: ok,
+      detail: ok
+        ? `Acumulado proyectado ${(Number(projected) / 1_000_000).toFixed(2)} / ${(
+            Number(periodLimit) / 1_000_000
+          ).toFixed(2)} ADA.`
+        : `Excede el límite del período en ${(
+            Number(projected - periodLimit) / 1_000_000
+          ).toFixed(2)} ADA.`,
+    });
+  }
+
+  // 5. Cooldown / spending window
+  if (vault.rules.cooldown_ms != null && vault.rules.cooldown_ms > 0) {
+    const requiredMin = Math.ceil(vault.rules.cooldown_ms / 60_000);
+    const ok = input.minutesSinceLastSpend >= requiredMin;
+    checks.push({
+      rule: "Ventana de enfriamiento (cooldown)",
+      script: "spending_window",
+      passed: ok,
+      detail: ok
+        ? `Pasaron ${input.minutesSinceLastSpend} min (mínimo requerido: ${requiredMin} min).`
+        : `Faltan ${requiredMin - input.minutesSinceLastSpend} min para habilitar el próximo gasto.`,
+    });
+  }
+
+  // 6. Recipient allow-list
+  const allowList = (vault.rules.allow_list ?? []).filter(Boolean);
+  if (allowList.length > 0) {
+    const cleanRecipient = input.recipient.trim();
+    const ok = cleanRecipient.length > 0 && allowList.includes(cleanRecipient);
+    checks.push({
+      rule: "Lista blanca de destinatarios",
+      script: "full_recipient_allow_list",
+      passed: ok,
+      detail: ok
+        ? "Destinatario autorizado en la allowlist on-chain."
+        : "La dirección destino no figura en la allowlist configurada por el admin.",
+    });
+  }
+
+  // 7. Network fee cap
+  if (vault.rules.fee_cap_lovelace != null && vault.rules.fee_cap_lovelace > 0) {
+    const feeCap = BigInt(vault.rules.fee_cap_lovelace);
+    const txFee = BigInt(Math.max(0, Math.round(input.estimatedTxFeeAda * 1_000_000)));
+    const ok = txFee <= feeCap;
+    checks.push({
+      rule: "Tope de comisión de red",
+      script: "fee_cap",
+      passed: ok,
+      detail: ok
+        ? `Fee estimada ${(Number(txFee) / 1_000_000).toFixed(2)} ADA <= tope ${(
+            Number(feeCap) / 1_000_000
+          ).toFixed(2)} ADA.`
+        : `Fee de red supera el tope de ${(Number(feeCap) / 1_000_000).toFixed(2)} ADA.`,
+    });
+  }
+
+  return {
+    allPassed: checks.every((c) => c.passed),
+    amountLovelace,
+    protocolFeeLovelace,
+    totalVaultOutflowLovelace,
+    checks,
+  };
+}
+
+export function formatAdaCompact(lovelace: number | bigint): string {
+  const n = typeof lovelace === "bigint" ? Number(lovelace) : lovelace;
+  return `${(n / 1_000_000).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ADA`;
+}
+
+export function shortHash(hex: string, head = 10, tail = 6): string {
+  if (!hex || hex.length <= head + tail + 3) return hex;
+  return `${hex.slice(0, head)}...${hex.slice(-tail)}`;
+}
+
+export function formatDateTime(ms: number): string {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleString("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Deterministic preview fixtures used ONLY when `api-rust` is unreachable or empty,
+ * so anyone opening the frontend can test every workflow immediately.
+ */
+export function buildDemoFixtures(): {
+  vaults: Vault[];
+  proposals: Proposal[];
+  streams: PayrollStream[];
+  escrows: MilestoneEscrow[];
+} {
+  const now = Date.now();
+  const hour = 3_600_000;
+  const day = 24 * hour;
+
+  const vaults: Vault[] = [
+    {
+      id: "vault-citax-catalyst",
+      name: "Citax Main Treasury (Preprod)",
+      kind: "treasury",
+      network: "preprod",
+      wallet_address: "addr_test1wqx0e8e6xa7n3u9t84sy5mqyxqhwepqnpr7rezr6ekvj6ngs6gujr",
+      wallet_policy: "0cfc9f3a377d38f0ab3d604a6c04302eec841308fc3c887acd992d4d",
+      wallet_token_name: "0722fc0c601447ea992e82b5d0dcf1fdebf71d8a710cfdaa075b375132692ac0",
+      settings_policy: "edcc4460c4fdb7873c8425bc9763bbb9ea03575497b5b0c1982a9e89",
+      admin_key_hash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      threshold: 2,
+      members: [
+        { alias: "Mati (Admin)", key_hash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d", role: "founder" },
+        { alias: "Valen (On-Chain)", key_hash: "c841bbef107df0196024250f27218b07d2065d936775e9535b56a60d", role: "founder" },
+        { alias: "Nico (Off-Chain)", key_hash: "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132", role: "founder" },
+      ],
+      rules: {
+        protocol_fee_bps: 50,
+        allow_list: [],
+      },
+      tx_hash: "06ff7c73ab997f5e11c2d2f0efae50884435f9cdc9cab3474e104cc28acbacaf",
+      created_at_ms: now - 2 * hour,
+    },
+    {
+      id: "vault-citax-ops-card",
+      name: "AI Agent Card — Smart Account",
+      kind: "smart_account",
+      network: "preprod",
+      wallet_address: "addr_test1wppkzqsk5fekfwfqxytza33snyue7uy3j6gvp4m63yj399q8wwflc",
+      wallet_policy: "43610216a27364b92031162ec63099399f70919690c0d77a89251294",
+      wallet_token_name: "ba1dc9bd4ac8645d0c95ab149a4e2f1fcbcf7c17d9ce54c0828d7e52bbb8871d",
+      settings_policy: "74e446ce76039472164dc90897a85f99d738ba8de9fba4eeb5197489",
+      admin_key_hash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      threshold: 1,
+      members: [
+        { alias: "Operador Cloud / AI", key_hash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d", role: "operator" },
+      ],
+      rules: {
+        per_tx_limit_lovelace: 100_000_000,
+        protocol_fee_bps: 50,
+        allow_list: [
+          "addr_test1qzsuevv3er2xayquzkgtvg3c9pwen6k3ajd3u0vw90dqdcv368s4yd5lth055c6lwuwfhlpn42zajklmmgf5ymsm87vq0f6525",
+          "addr_test1qrw6ae9zu2nhkqvrmme9thxhzupxhmwlmdjxsskxeye4h8g4fpm02m75c6uezfd0lpmzak6zk9z6qfym57llkynhew5qsqymrz",
+        ],
+      },
+      tx_hash: "5cae7439f48ece1f29f6e0441339f7141c574be822979073023db7d72b21765c",
+      created_at_ms: now - hour,
+    },
+  ];
+
+  const proposals: Proposal[] = [
+    {
+      id: "prop-preprod-batch",
+      vault_id: "vault-citax-catalyst",
+      kind: "payroll",
+      description: "Batch atómico 2-de-3 (Preprod): 60 ADA Vesting 30d + 40 ADA Milestone Escrow",
+      recipient: "addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq",
+      amount_lovelace: 100_000_000,
+      fee_lovelace: 1_500_000,
+      tx_cbor: "84a40081825820ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      tx_hash: "ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      threshold: 2,
+      signed_by: [
+        "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+        "c841bbef107df0196024250f27218b07d2065d936775e9535b56a60d",
+      ],
+      created_by: "Mati (Admin)",
+      expires_at_ms: now + 25 * 60_000,
+      status: "submitted",
+      created_at_ms: now - 15 * 60_000,
+      updated_at_ms: now - 14 * 60_000,
+    },
+    {
+      id: "prop-preprod-agent",
+      vault_id: "vault-citax-ops-card",
+      kind: "spend",
+      description: "AI Agent Card Spend (Preprod): 15 ADA a proveedor en Allowlist + 1.5 ADA FeeTag",
+      recipient: "addr_test1qzsuevv3er2xayquzkgtvg3c9pwen6k3ajd3u0vw90dqdcv368s4yd5lth055c6lwuwfhlpn42zajklmmgf5ymsm87vq0f6525",
+      amount_lovelace: 15_000_000,
+      fee_lovelace: 1_500_000,
+      tx_cbor: "84a40081825820403ec887843d9099127f282bdbf0b09e279bb6a5bfcfd4eaf2e45ca41c48a23d",
+      tx_hash: "403ec887843d9099127f282bdbf0b09e279bb6a5bfcfd4eaf2e45ca41c48a23d",
+      threshold: 1,
+      signed_by: ["ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d"],
+      created_by: "AI Agent / Operador",
+      expires_at_ms: now + 18 * 60_000,
+      status: "submitted",
+      created_at_ms: now - 10 * 60_000,
+      updated_at_ms: now - 9 * 60_000,
+    },
+  ];
+
+  const streams: PayrollStream[] = [
+    {
+      id: "stream-preprod-1",
+      vault_id: "vault-citax-catalyst",
+      beneficiary_alias: "Core Dev · Linear Vesting 30d (Preprod)",
+      beneficiary_address: "addr_test1qruqj3m4455mdxhw5clkl5k0yalwg7l3rg9f4f42s6zghf0pc7vc76nqsl8as7m4y2yh0u3dstpz25kafprw3njy4hys5jx2ad",
+      beneficiary_key_hash: "f0094775aa93699baea3df6fd95f76e88f7e3429a49b56a8146b7783",
+      locker_key_hash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      total_lovelace: 60_000_000,
+      start_time_ms: now - 15 * 60_000,
+      end_time_ms: now + 30 * day,
+      recovery_time_ms: now + 60 * day,
+      tx_hash: "ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      output_index: 0,
+      status: "active",
+      created_at_ms: now - 15 * 60_000,
+    },
+  ];
+
+  const escrows: MilestoneEscrow[] = [
+    {
+      id: "escrow-preprod-1",
+      vault_id: "vault-citax-catalyst",
+      title: "Hito 1 · Security Audit Milestone (Preprod Live)",
+      milestone_hash: "34b5e9a3cacec4302c3dc35b555bed3cd470a6f29eb88d9b4fb9c6a28934c2ef",
+      payer: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      payee_alias: "Audit Contractor (Preprod)",
+      payee_address: "addr_test1qreklttx4me4s34wqsza5094d9fww4sqyyf8p34xafltszp8utdwufztxts6nfgca4acvh63ad3tamn3g8r4af8a4vvq8ggqvx",
+      arbiter: "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+      amount_lovelace: 40_000_000,
+      deadline_ms: now + 14 * day,
+      tx_hash: "ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      output_index: 1,
+      status: "locked",
+      settle_tx_hash: null,
+      created_at_ms: now - 15 * 60_000,
+    },
+    {
+      id: "escrow-preprod-2",
+      vault_id: "vault-citax-catalyst",
+      title: "Hito 2 · Frontend UI Deliverable (Aprobado en Preprod)",
+      milestone_hash: "7febefac08e236e0742af60adea8f3d583d010552909b204d1963bb80490a7b9",
+      payer: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      payee_alias: "UI Contractor (Preprod)",
+      payee_address: "addr_test1qpq5hgjujuejm3am8xm68lczutafdurtl58mc02f53nra3600h5uu5n7dr06pee7xsdmjv605pr5f9n4x034w70aqd7s7yc6pe",
+      arbiter: "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+      amount_lovelace: 20_000_000,
+      deadline_ms: now + 7 * day,
+      tx_hash: "26fb333b999818f623708dc4c98997ae6f5da8276c4b610c116df2e8f79b6e1a",
+      output_index: 0,
+      status: "approved",
+      settle_tx_hash: "7dde5a0dbd892ba6a8b73431b9d73ae76c1b0ab810af0c2928314d07313aca9a",
+      created_at_ms: now - 10 * 60_000,
+    },
+  ];
+
+  return { vaults, proposals, streams, escrows };
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente",
+  ready: "Lista",
+  submitted: "Enviada",
+  expired: "Expirada",
+  active: "En curso",
+  claimed: "Cobrada",
+  cancelled: "Cancelada",
+  locked: "Bloqueado",
+  approved: "Aprobado",
+  refunded: "Reembolsado",
+  // proposal kinds
+  spend: "Pago",
+  payroll: "Nómina",
+  escrow: "Escrow",
+  update_rules: "Cambio de reglas",
+  close: "Cierre",
+};
+
+/** Spanish label for any proposal kind or proposal / stream / escrow status. */
+export function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}

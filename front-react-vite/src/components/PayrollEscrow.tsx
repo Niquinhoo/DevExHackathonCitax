@@ -1,0 +1,872 @@
+import { useEffect, useState } from "react";
+import { cardanoscanTxUrl } from "../config";
+import type {
+  CreateProposalPayload,
+  CreateEscrowPayload,
+  CreateStreamPayload,
+  MilestoneEscrow,
+  PayrollStream,
+  Vault,
+} from "../lib/api";
+import {
+  computeProtocolFee,
+  computeVestedPreview,
+  formatAdaCompact,
+  formatDateTime,
+  shortHash, statusLabel } from "../lib/citaxProtocol";
+import {
+  errorMessage,
+  getVaultDeployment,
+  liveBatchFundPayroll,
+  liveBlocker,
+  liveClaimPayroll,
+  liveFundEscrow,
+  liveFundPayroll,
+  liveMode,
+  liveSettleEscrow,
+  paymentKeyHash,
+} from "../lib/citax";
+import type { ConnectedWalletSession } from "../lib/wallet";
+import { IconCheck, IconChevronDown, IconExternal, IconPlus, IconX } from "./Icons";
+
+interface PayrollEscrowProps {
+  vault: Vault;
+  streams: PayrollStream[];
+  escrows: MilestoneEscrow[];
+  walletSession: ConnectedWalletSession | null;
+  onCreateStream: (payload: CreateStreamPayload) => Promise<void>;
+  onClaimStream: (streamId: string) => Promise<void>;
+  onCreateEscrow: (payload: CreateEscrowPayload) => Promise<void>;
+  onSettleEscrow: (escrowId: string, action: "approved" | "refunded", txHash?: string) => Promise<void>;
+  onCreateProposal: (vaultId: string, payload: CreateProposalPayload) => Promise<void>;
+}
+
+export function PayrollEscrow({
+  vault,
+  streams,
+  escrows,
+  walletSession,
+  onCreateStream,
+  onClaimStream,
+  onCreateEscrow,
+  onSettleEscrow,
+  onCreateProposal,
+}: PayrollEscrowProps) {
+  const deployment = getVaultDeployment(vault.id);
+  // Live only for vaults deployed from this browser: their streams and escrows exist on chain.
+  const liveSession = walletSession && deployment && !liveBlocker(walletSession) ? walletSession : null;
+  const mode = liveMode(walletSession, vault.id);
+  const [subTab, setSubTab] = useState<"payroll" | "batch" | "escrow">("payroll");
+  const [showCreateSheet, setShowCreateSheet] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Batch Multi-Recipient Payroll (N employees, 1 signature round)
+  const [batchDays, setBatchDays] = useState("30");
+  const [batchRows, setBatchRows] = useState<
+    Array<{ id: string; alias: string; address: string; ada: string }>
+  >([
+    { id: "b1", alias: "Alice · Aiken", address: "addr_test1qzalicepayroll001122334455667788", ada: "400" },
+    { id: "b2", alias: "Bob · Backend", address: "addr_test1qzbobpayroll998877665544332211", ada: "350" },
+    { id: "b3", alias: "Carol · Frontend", address: "addr_test1qzcarolpayroll1122334455667788", ada: "300" },
+  ]);
+
+  // New Payroll
+  const [empAlias, setEmpAlias] = useState("Carol · Frontend");
+  const [empAddr, setEmpAddr] = useState("addr_test1qzcarolpayroll00112233445566778899");
+  const [empAda, setEmpAda] = useState("1500");
+  const [durationDays, setDurationDays] = useState("30");
+
+  // New Escrow
+  const [escTitle, setEscTitle] = useState("Hito 2 · Deploy Preprod");
+  const [escPayeeAlias, setEscPayeeAlias] = useState("Dev Contractor");
+  const [escPayeeAddr, setEscPayeeAddr] = useState("addr_test1qzcontractor9988776655443322");
+  const [escAda, setEscAda] = useState("900");
+  const [escDeadlineDays, setEscDeadlineDays] = useState("14");
+  const [escHash, setEscHash] = useState(
+    "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  );
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  async function settle(e: MilestoneEscrow, action: "approved" | "refunded") {
+    const hash = liveSession ? await liveSettleEscrow(liveSession, e, action) : undefined;
+    await onSettleEscrow(e.id, action, hash);
+  }
+
+  const vaultStreams = streams.filter((s) => s.vault_id === vault.id);
+  const vaultEscrows = escrows.filter((e) => e.vault_id === vault.id);
+
+  async function handleNewStream(e: React.FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    const total = Math.round(Number(empAda) * 1_000_000);
+    const days = Math.max(1, Number(durationDays) || 30);
+    if (!total || total <= 0) return;
+
+    const start = Date.now();
+    const end = start + days * 24 * 60 * 60 * 1000;
+    const recovery = end + 30 * 24 * 60 * 60 * 1000;
+
+    setBusyId("new-stream");
+    try {
+      // Live: the vault funds the Vesting stream atomically (spec §5.5); members co-sign in Firmas.
+      const live =
+        liveSession && deployment
+          ? await liveFundPayroll(liveSession, deployment, {
+              beneficiaryAddress: empAddr.trim(),
+              lovelace: BigInt(total),
+              startTime: start,
+              endTime: end,
+              recoveryTime: recovery,
+            })
+          : null;
+      if (live) {
+        await onCreateProposal(vault.id, {
+          kind: "payroll",
+          description: `Nómina ${empAlias.trim()} (${days} días)`,
+          recipient: empAddr.trim(),
+          amount_lovelace: total,
+          fee_lovelace: Number(live.fee),
+          tx_cbor: live.txCbor,
+          signer_key_hash: liveSession!.paymentKeyHash,
+          created_by: liveSession!.name,
+        });
+      }
+      await onCreateStream({
+        vault_id: vault.id,
+        beneficiary_alias: empAlias.trim(),
+        beneficiary_address: empAddr.trim(),
+        beneficiary_key_hash: live
+          ? paymentKeyHash(empAddr.trim())
+          : "3344556677889900aabbccddeeff00112233445566778899aabbccdd",
+        locker_key_hash: walletSession?.paymentKeyHash ?? vault.admin_key_hash,
+        total_lovelace: total,
+        start_time_ms: start,
+        end_time_ms: end,
+        recovery_time_ms: recovery,
+        tx_hash: live?.txHash ?? `${Date.now().toString(16).padStart(64, "c").slice(0, 64)}`,
+        output_index: 0,
+      });
+      setShowCreateSheet(false);
+      setNotice({
+        ok: true,
+        msg: live
+          ? `Nómina de ${empAlias} propuesta: faltan firmas en Firmas para enviarla.`
+          : `Nómina creada para ${empAlias}.`,
+      });
+    } catch (err) {
+      setNotice({ ok: false, msg: errorMessage(err) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleNewEscrow(e: React.FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    const amount = Math.round(Number(escAda) * 1_000_000);
+    const days = Math.max(1, Number(escDeadlineDays) || 14);
+    if (!amount || amount <= 0) return;
+
+    setBusyId("new-escrow");
+    try {
+      const arbiter = vault.members[vault.members.length - 1]?.key_hash ?? vault.admin_key_hash;
+      const deadline = Date.now() + days * 24 * 60 * 60 * 1000;
+      // Live: the vault locks the milestone escrow atomically (spec §5.7).
+      const live =
+        liveSession && deployment
+          ? await liveFundEscrow(liveSession, deployment, {
+              payeeAddress: escPayeeAddr.trim(),
+              arbiterKeyHash: arbiter,
+              lovelace: BigInt(amount),
+              deadline,
+              milestoneHash: escHash.trim(),
+            })
+          : null;
+      if (live) {
+        await onCreateProposal(vault.id, {
+          kind: "escrow",
+          description: `Escrow: ${escTitle.trim()}`,
+          recipient: escPayeeAddr.trim(),
+          amount_lovelace: amount,
+          fee_lovelace: Number(live.fee),
+          tx_cbor: live.txCbor,
+          signer_key_hash: liveSession!.paymentKeyHash,
+          created_by: liveSession!.name,
+        });
+      }
+      await onCreateEscrow({
+        vault_id: vault.id,
+        title: escTitle.trim(),
+        milestone_hash: escHash.trim(),
+        payer: live ? deployment!.adminKeyHash : walletSession?.paymentKeyHash ?? vault.admin_key_hash,
+        payee_alias: escPayeeAlias.trim(),
+        payee_address: escPayeeAddr.trim(),
+        arbiter,
+        amount_lovelace: amount,
+        deadline_ms: deadline,
+        tx_hash: live?.txHash ?? `${Date.now().toString(16).padStart(64, "d").slice(0, 64)}`,
+        output_index: 0,
+      });
+      setShowCreateSheet(false);
+      setNotice({ ok: true, msg: `Hito "${escTitle}" bloqueado en escrow.` });
+    } catch (err) {
+      setNotice({ ok: false, msg: errorMessage(err) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const batchTotalLovelace = batchRows.reduce(
+    (sum, r) => sum + Math.max(0, Math.round((Number(r.ada) || 0) * 1_000_000)),
+    0,
+  );
+  const batchFeeLovelace =
+    batchTotalLovelace > 0
+      ? Number(computeProtocolFee(BigInt(batchTotalLovelace), vault.rules.protocol_fee_bps ?? 50))
+      : 0;
+
+  async function handleBatchPayroll(e: React.FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    const valid = batchRows
+      .map((r) => ({
+        alias: r.alias.trim() || "Colaborador",
+        address: r.address.trim(),
+        lovelace: Math.round((Number(r.ada) || 0) * 1_000_000),
+      }))
+      .filter((r) => r.address.length > 0 && r.lovelace > 0);
+    if (valid.length === 0) {
+      setNotice({ ok: false, msg: "Agregá al menos 1 destinatario con dirección y monto > 0." });
+      return;
+    }
+    if (valid.length > 25) {
+      setNotice({ ok: false, msg: "Máximo 25 destinatarios por transacción atómica." });
+      return;
+    }
+
+    const days = Math.max(1, Number(batchDays) || 30);
+    const start = Date.now();
+    const end = start + days * 24 * 60 * 60 * 1000;
+    const recovery = end + 30 * 24 * 60 * 60 * 1000;
+    const totalLovelace = valid.reduce((s, r) => s + r.lovelace, 0);
+
+    setBusyId("batch-payroll");
+    try {
+      const live =
+        liveSession && deployment
+          ? await liveBatchFundPayroll(
+              liveSession,
+              deployment,
+              valid.map((r) => ({
+                beneficiaryAddress: r.address,
+                lovelace: BigInt(r.lovelace),
+                startTime: start,
+                endTime: end,
+                recoveryTime: recovery,
+              })),
+            )
+          : null;
+
+      const feeLov = live ? Number(live.fee) : batchFeeLovelace;
+      const demoCbor = `84a400${Date.now().toString(16)}`;
+      await onCreateProposal(vault.id, {
+        kind: "payroll",
+        description: `Nómina batch · ${valid.length} empleados (${days} días, 1 sola firma)`,
+        recipient: `batch:${valid.length}`,
+        amount_lovelace: totalLovelace,
+        fee_lovelace: feeLov,
+        recipients: valid.map((r) => ({
+          address: r.address,
+          alias: r.alias,
+          amount_lovelace: r.lovelace,
+          kind: "payroll",
+        })),
+        tx_cbor: live?.txCbor ?? demoCbor,
+        signer_key_hash: liveSession?.paymentKeyHash ?? vault.members[0]?.key_hash,
+        created_by: liveSession?.name ?? vault.members[0]?.alias ?? "Admin",
+      });
+
+      const txHash = live?.txHash ?? `${Date.now().toString(16).padStart(64, "e").slice(0, 64)}`;
+      for (let i = 0; i < valid.length; i++) {
+        const r = valid[i]!;
+        await onCreateStream({
+          vault_id: vault.id,
+          beneficiary_alias: r.alias,
+          beneficiary_address: r.address,
+          beneficiary_key_hash: live
+            ? paymentKeyHash(r.address)
+            : `${(i + 1).toString(16).padStart(56, "a")}`,
+          locker_key_hash: walletSession?.paymentKeyHash ?? vault.admin_key_hash,
+          total_lovelace: r.lovelace,
+          start_time_ms: start,
+          end_time_ms: end,
+          recovery_time_ms: recovery,
+          tx_hash: txHash,
+          output_index: i,
+        });
+      }
+
+      setNotice({
+        ok: true,
+        msg: `Lote atómico de ${valid.length} empleados (${formatAdaCompact(totalLovelace)}) propuesto en 1 sola firma. Revisalo en Firmas.`,
+      });
+    } catch (err) {
+      setNotice({ ok: false, msg: errorMessage(err) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="stack-md">
+      <div className="view-header">
+        <div>
+          <h1 className="view-title">Pagos programados</h1>
+          <span className="field-hint">{vault.name}</span>
+        </div>
+
+        {subTab !== "batch" && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowCreateSheet(true)}
+          >
+            <IconPlus size={14} />
+            {subTab === "payroll" ? "Nueva nómina" : "Nuevo hito"}
+          </button>
+        )}
+      </div>
+
+      <div className="row-wrap" style={{ gap: 6 }}>
+        <button
+          type="button"
+          className={`btn btn-sm ${subTab === "payroll" ? "btn-ink" : ""}`}
+          onClick={() => setSubTab("payroll")}
+        >
+          Nómina ({vaultStreams.length})
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${subTab === "batch" ? "btn-ink" : ""}`}
+          onClick={() => setSubTab("batch")}
+        >
+          Lote (1 firma)
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${subTab === "escrow" ? "btn-ink" : ""}`}
+          onClick={() => setSubTab("escrow")}
+        >
+          Hitos Escrow ({vaultEscrows.length})
+        </button>
+      </div>
+
+      {notice && <div className={`note-box ${notice.ok ? "ok" : "danger"}`}>{notice.msg}</div>}
+
+      {subTab === "batch" ? (
+        <form className="card stack-md" onSubmit={(e) => void handleBatchPayroll(e)}>
+          <div className="row-between">
+            <div>
+              <strong style={{ display: "block", fontSize: 15 }}>
+                Nómina Batch Atómica (eUTxO)
+              </strong>
+              <span className="field-hint">
+                Configurá hasta 25 empleados y aprobá el total con 1 sola ronda de firmas {vault.threshold}-de-{vault.members.length}.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={batchRows.length >= 25}
+              onClick={() =>
+                setBatchRows((prev) => [
+                  ...prev,
+                  {
+                    id: `b-${Date.now()}`,
+                    alias: `Empleado ${prev.length + 1}`,
+                    address: "",
+                    ada: "100",
+                  },
+                ])
+              }
+            >
+              <IconPlus size={13} /> Agregar
+            </button>
+          </div>
+
+          <div className="stack-sm">
+            {batchRows.map((row, idx) => (
+              <div
+                key={row.id}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  background: "var(--surface-soft, #f3f7fc)",
+                  display: "grid",
+                  gap: 8,
+                }}
+              >
+                <div className="row-wrap" style={{ gap: 8 }}>
+                  <input
+                    className="input"
+                    style={{ flex: "1 1 160px", minWidth: 0 }}
+                    placeholder={`Alias #${idx + 1}`}
+                    value={row.alias}
+                    onChange={(e) =>
+                      setBatchRows((prev) =>
+                        prev.map((r) => (r.id === row.id ? { ...r, alias: e.target.value } : r)),
+                      )
+                    }
+                  />
+                  <input
+                    type="number"
+                    min={2}
+                    step="any"
+                    className="input tabular"
+                    style={{ flex: "0 0 110px" }}
+                    placeholder="ADA"
+                    value={row.ada}
+                    onChange={(e) =>
+                      setBatchRows((prev) =>
+                        prev.map((r) => (r.id === row.id ? { ...r, ada: e.target.value } : r)),
+                      )
+                    }
+                    required
+                  />
+                  {batchRows.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon-circle-btn"
+                      aria-label="Quitar destinatario"
+                      onClick={() => setBatchRows((prev) => prev.filter((r) => r.id !== row.id))}
+                    >
+                      <IconX size={13} />
+                    </button>
+                  )}
+                </div>
+                <input
+                  className="input mono"
+                  style={{ fontSize: 11.5 }}
+                  placeholder="addr_test1..."
+                  value={row.address}
+                  onChange={(e) =>
+                    setBatchRows((prev) =>
+                      prev.map((r) => (r.id === row.id ? { ...r, address: e.target.value } : r)),
+                    )
+                  }
+                  required
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="batchDays">Duración vesting (días)</label>
+              <input
+                id="batchDays"
+                type="number"
+                min={1}
+                className="input tabular"
+                value={batchDays}
+                onChange={(e) => setBatchDays(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Resumen del lote</label>
+              <div className="note-box ok" style={{ margin: 0, padding: "8px 10px", fontSize: 12.5 }}>
+                <strong>{batchRows.length} empleados</strong> · Total{" "}
+                <strong>{formatAdaCompact(batchTotalLovelace)}</strong> · 1 solo fee{" "}
+                <strong>{formatAdaCompact(batchFeeLovelace)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busyId === "batch-payroll" || batchTotalLovelace <= 0}
+          >
+            {busyId === "batch-payroll"
+              ? "Armando transacción atómica…"
+              : `Proponer lote (${batchRows.length} pagos en 1 firma)`}
+          </button>
+        </form>
+      ) : subTab === "payroll" ? (
+        <div className="stack-sm">
+          {vaultStreams.length === 0 ? (
+            <div className="card" style={{ textAlign: "center", padding: 32 }}>
+              <strong style={{ display: "block", marginBottom: 4 }}>Sin sueldos activos</strong>
+              <span className="field-hint">Creá un pago lineal con el botón “Nueva nómina”.</span>
+            </div>
+          ) : (
+            vaultStreams.map((s) => {
+              const preview = computeVestedPreview(s, nowMs);
+              return (
+                <article key={s.id} className="card stack-sm">
+                  <div className="row-between">
+                    <div>
+                      <strong style={{ fontSize: 15, display: "block" }}>
+                        {s.beneficiary_alias}
+                      </strong>
+                      <span className="field-hint">
+                        Total {formatAdaCompact(s.total_lovelace)} · vence{" "}
+                        {formatDateTime(s.end_time_ms)}
+                      </span>
+                    </div>
+                    <div className="row-right">
+                      <strong className="tabular" style={{ fontSize: 16, color: "var(--primary)" }}>
+                        {formatAdaCompact(preview.vestedLovelace)}
+                      </strong>
+                      <span className="field-hint">disponible hoy</span>
+                    </div>
+                  </div>
+
+                  <div className="stack-xs">
+                    <div className="progress-track">
+                      <div
+                        className="progress-fill"
+                        style={{ width: `${preview.progressPct}%` }}
+                      />
+                    </div>
+                    <div className="row-between" style={{ fontSize: 12 }}>
+                      <span className="field-hint tabular">
+                        {preview.progressPct.toFixed(1)}% liberado
+                      </span>
+                      <span className="pill">{statusLabel(s.status)}</span>
+                    </div>
+                  </div>
+
+                  <div className="row-between" style={{ paddingTop: 4 }}>
+                    <a
+                      className="field-hint mono"
+                      href={cardanoscanTxUrl(s.tx_hash)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {shortHash(s.tx_hash, 10, 6)} <IconExternal size={11} />
+                    </a>
+
+                    {s.status === "active" && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={busyId === s.id || preview.vestedLovelace <= 0n}
+                        onClick={async () => {
+                          setBusyId(s.id);
+                          try {
+                            const hash = liveSession
+                              ? await liveClaimPayroll(liveSession, s.tx_hash, s.output_index)
+                              : null;
+                            await onClaimStream(s.id);
+                            setNotice({
+                              ok: true,
+                              msg: hash
+                                ? `Retiro enviado: ${shortHash(hash, 10, 6)}.`
+                                : `Retiro completado para ${s.beneficiary_alias}.`,
+                            });
+                          } catch (err) {
+                            setNotice({ ok: false, msg: errorMessage(err) });
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                      >
+                        <IconCheck size={13} />
+                        Retirar sueldo
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })
+          )}
+        </div>
+      ) : (
+        <div className="stack-sm">
+          {vaultEscrows.length === 0 ? (
+            <div className="card" style={{ textAlign: "center", padding: 32 }}>
+              <strong style={{ display: "block", marginBottom: 4 }}>Sin hitos en escrow</strong>
+              <span className="field-hint">Creá un pago por entregable con “Nuevo hito”.</span>
+            </div>
+          ) : (
+            vaultEscrows.map((e) => {
+              const fee = computeProtocolFee(BigInt(e.amount_lovelace));
+              const payout = BigInt(e.amount_lovelace) - fee;
+              const canRefund = nowMs >= e.deadline_ms;
+
+              return (
+                <article key={e.id} className="card stack-sm">
+                  <div className="row-between">
+                    <div>
+                      <strong style={{ fontSize: 15, display: "block" }}>{e.title}</strong>
+                      <span className="field-hint">
+                        {e.payee_alias} · vence {formatDateTime(e.deadline_ms)}
+                      </span>
+                    </div>
+                    <div className="row-right">
+                      <strong className="tabular" style={{ fontSize: 16 }}>
+                        {formatAdaCompact(payout)}
+                      </strong>
+                      <span className={`pill ${e.status === "approved" ? "ok" : "cobalt"}`}>
+                        {statusLabel(e.status)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {e.status === "locked" && (
+                    <div className="row-between" style={{ paddingTop: 4 }}>
+                      <span className="field-hint">
+                        Fee {formatAdaCompact(fee)}
+                      </span>
+                      <div className="row-wrap" style={{ gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={!canRefund || busyId === e.id}
+                          title={
+                            canRefund
+                              ? "Recuperar fondos tras deadline (libre de pausa)"
+                              : "Disponible al vencer el deadline"
+                          }
+                          onClick={() =>
+                            void settle(e, "refunded").catch((err: unknown) =>
+                              setNotice({ ok: false, msg: errorMessage(err) })
+                            )
+                          }
+                        >
+                          Reembolsar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={busyId === e.id}
+                          onClick={async () => {
+                            setBusyId(e.id);
+                            try {
+                              await settle(e, "approved");
+                              setNotice({ ok: true, msg: `Hito "${e.title}" aprobado.` });
+                            } catch (err) {
+                              setNotice({ ok: false, msg: errorMessage(err) });
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                        >
+                          <IconCheck size={13} />
+                          Aprobar pago
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <details className="tech-details">
+                    <summary>
+                      <span>Ver hash de entregable y contrato</span>
+                      <IconChevronDown size={13} />
+                    </summary>
+                    <div className="tech-details-body">
+                      <div className="code-panel">
+                        <div className="code-body">
+                          <div className="code-kv">
+                            <span className="code-k">milestone_hash</span>
+                            <span className="code-v">{shortHash(e.milestone_hash, 20, 10)}</span>
+                            <span className="code-k">escape_hatch</span>
+                            <span className="code-v">Refund libre de pause_protocol tras deadline</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </details>
+                </article>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* CREATE SHEET */}
+      {showCreateSheet && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCreateSheet(false);
+          }}
+        >
+          {subTab === "payroll" ? (
+            <form className="sheet-card" onSubmit={handleNewStream}>
+              <div className="row-between">
+                <h2>Nueva nómina (Vesting)</h2>
+                <button
+                  type="button"
+                  className="icon-circle-btn"
+                  onClick={() => setShowCreateSheet(false)}
+                  aria-label="Cerrar"
+                >
+                  <IconX size={14} />
+                </button>
+              </div>
+              <div className="field">
+                <label htmlFor="sAlias">Beneficiario</label>
+                <input
+                  id="sAlias"
+                  className="input"
+                  value={empAlias}
+                  onChange={(e) => setEmpAlias(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="sAddr">Dirección Cardano</label>
+                <input
+                  id="sAddr"
+                  className="input mono"
+                  style={{ fontSize: 12 }}
+                  value={empAddr}
+                  onChange={(e) => setEmpAddr(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="sAda">Total (ADA)</label>
+                  <input
+                    id="sAda"
+                    type="number"
+                    min={5}
+                    className="input tabular"
+                    value={empAda}
+                    onChange={(e) => setEmpAda(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="sDays">Duración (días)</label>
+                  <input
+                    id="sDays"
+                    type="number"
+                    min={1}
+                    className="input tabular"
+                    value={durationDays}
+                    onChange={(e) => setDurationDays(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+              <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busyId === "new-stream"}
+              >
+                {busyId === "new-stream" ? "Firmando…" : mode.live ? "Proponer nómina" : "Crear nómina"}
+              </button>
+            </form>
+          ) : (
+            <form className="sheet-card" onSubmit={handleNewEscrow}>
+              <div className="row-between">
+                <h2>Nuevo hito en Escrow</h2>
+                <button
+                  type="button"
+                  className="icon-circle-btn"
+                  onClick={() => setShowCreateSheet(false)}
+                  aria-label="Cerrar"
+                >
+                  <IconX size={14} />
+                </button>
+              </div>
+              <div className="field">
+                <label htmlFor="eTitle">Entregable</label>
+                <input
+                  id="eTitle"
+                  className="input"
+                  value={escTitle}
+                  onChange={(e) => setEscTitle(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="ePayee">Contratista</label>
+                  <input
+                    id="ePayee"
+                    className="input"
+                    value={escPayeeAlias}
+                    onChange={(e) => setEscPayeeAlias(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="eAda">Monto (ADA)</label>
+                  <input
+                    id="eAda"
+                    type="number"
+                    min={5}
+                    className="input tabular"
+                    value={escAda}
+                    onChange={(e) => setEscAda(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="eAddr">Dirección contratista</label>
+                <input
+                  id="eAddr"
+                  className="input mono"
+                  style={{ fontSize: 12 }}
+                  value={escPayeeAddr}
+                  onChange={(e) => setEscPayeeAddr(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="grid-2">
+                <div className="field">
+                  <label htmlFor="eDays">Deadline (días)</label>
+                  <input
+                    id="eDays"
+                    type="number"
+                    min={1}
+                    className="input tabular"
+                    value={escDeadlineDays}
+                    onChange={(e) => setEscDeadlineDays(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="eHash">Hash entregable</label>
+                  <input
+                    id="eHash"
+                    className="input mono"
+                    style={{ fontSize: 11.5 }}
+                    value={escHash}
+                    onChange={(e) => setEscHash(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+              <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busyId === "new-escrow"}
+              >
+                {busyId === "new-escrow" ? "Firmando…" : mode.live ? "Proponer escrow" : "Bloquear en escrow"}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

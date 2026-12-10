@@ -1,0 +1,2 @@
+# Shell scripts run inside the Linux dev container; CRLF breaks `sh` ("set: Illegal option -").
+*.sh text eol=lf

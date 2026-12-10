@@ -22,4 +22,3 @@ against: if the code and the spec disagree, one of them is wrong.
 ## Documents
 
 - [`citax-vault.md`](citax-vault.md): specification of **Citax Vault** (Multisig Treasury, Business Smart Accounts, Linear Payroll, and Milestone Escrow).
-- [`giftcard.md`](giftcard.md): legacy `cardano-init` example protocol (to be removed once Citax Vault replaces it).

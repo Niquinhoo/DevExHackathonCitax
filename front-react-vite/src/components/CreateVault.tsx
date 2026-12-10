@@ -1,0 +1,404 @@
+import { useState } from "react";
+import { config } from "../config";
+import type { CreateVaultPayload, Vault, VaultMember } from "../lib/api";
+import {
+  DEFAULT_PROTOCOL_FEE_BPS,
+  VAULT_PRESETS,
+  shortHash,
+  type VaultPreset,
+} from "../lib/citaxProtocol";
+import { errorMessage, liveBlocker, liveCreateVault, saveVaultDeployment } from "../lib/citax";
+import type { ConnectedWalletSession } from "../lib/wallet";
+import {
+  IconAudit,
+  IconCheck,
+  IconChevronDown,
+  IconPlus,
+  IconVault,
+  IconX,
+} from "./Icons";
+
+interface CreateVaultProps {
+  vaults: Vault[];
+  activeVaultId: string;
+  onSelectVault: (id: string) => void;
+  onOpenAudit: (id: string) => void;
+  walletSession: ConnectedWalletSession | null;
+  onCreateVault: (payload: CreateVaultPayload) => Promise<Vault>;
+  onCreatedSuccess: (vault: Vault) => void;
+}
+
+function randomHex(len: number): string {
+  const chars = "0123456789abcdef";
+  let out = "";
+  for (let i = 0; i < len; i++) {
+    out += chars[Math.floor(Math.random() * 16)];
+  }
+  return out;
+}
+
+export function CreateVault({
+  vaults,
+  activeVaultId,
+  onSelectVault,
+  onOpenAudit,
+  walletSession,
+  onCreateVault,
+  onCreatedSuccess,
+}: CreateVaultProps) {
+  const [preset, setPreset] = useState<VaultPreset | null>(null);
+  const [name, setName] = useState("");
+  const [threshold, setThreshold] = useState<number>(2);
+  const [members, setMembers] = useState<VaultMember[]>([]);
+  const [perTxAda, setPerTxAda] = useState("");
+  const [periodAda, setPeriodAda] = useState("");
+  const [cooldownMin, setCooldownMin] = useState("");
+  const [allowListRaw, setAllowListRaw] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [step, setStep] = useState("");
+
+  function openPreset(next: VaultPreset) {
+    setPreset(next);
+    setName(next.name);
+    setThreshold(next.defaultThreshold);
+    setMembers(
+      next.defaultMembers.map((m, idx) => ({
+        alias: m.alias,
+        role: m.role,
+        key_hash:
+          idx === 0 && walletSession
+            ? walletSession.paymentKeyHash
+            : `${(idx + 1).toString(16).repeat(4)}a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e`,
+      }))
+    );
+    setPerTxAda(
+      next.rules.per_tx_limit_lovelace ? String(next.rules.per_tx_limit_lovelace / 1_000_000) : ""
+    );
+    setPeriodAda(
+      next.rules.period_limit_lovelace ? String(next.rules.period_limit_lovelace / 1_000_000) : ""
+    );
+    setCooldownMin(next.rules.cooldown_ms ? String(next.rules.cooldown_ms / 60_000) : "");
+    setAllowListRaw("");
+    setError("");
+  }
+
+  function updateMember(index: number, patch: Partial<VaultMember>) {
+    setMembers((prev) => prev.map((m, i) => (i === index ? { ...m, ...patch } : m)));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!preset) return;
+    setError("");
+    if (!name.trim()) return;
+
+    const allowList = allowListRaw
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload: CreateVaultPayload = {
+      name: name.trim(),
+      kind: preset.kind,
+      network: config.network,
+      wallet_address: `addr_test1wq${randomHex(42)}`,
+      wallet_policy: randomHex(56),
+      wallet_token_name: "63697461782d7661756c74",
+      settings_policy: randomHex(56),
+      admin_key_hash: walletSession?.paymentKeyHash ?? members[0]?.key_hash ?? randomHex(56),
+      threshold,
+      members,
+      rules: {
+        per_tx_limit_lovelace: perTxAda ? Math.round(Number(perTxAda) * 1_000_000) : null,
+        period_limit_lovelace: periodAda ? Math.round(Number(periodAda) * 1_000_000) : null,
+        period_ms: periodAda ? (preset.rules.period_ms ?? 7 * 24 * 60 * 60 * 1000) : null,
+        cooldown_ms: cooldownMin ? Math.round(Number(cooldownMin) * 60_000) : null,
+        fee_cap_lovelace: preset.rules.fee_cap_lovelace ?? 2_500_000,
+        protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
+        allow_list: allowList,
+      },
+    };
+
+    setSubmitting(true);
+    try {
+      let deployment = null;
+      if (walletSession && !liveBlocker(walletSession)) {
+        // Live: WalletConfig + Smart Wallet mint, then register the real script address.
+        const live = await liveCreateVault(
+          walletSession,
+          { members: members.map((m) => m.key_hash.trim().toLowerCase()), threshold, rules: payload.rules ?? {} },
+          setStep,
+        );
+        deployment = live.deployment;
+        Object.assign(payload, {
+          wallet_address: live.address,
+          wallet_policy: live.walletPolicy,
+          wallet_token_name: live.deployment.walletTokenName,
+          settings_policy: live.settingsPolicy,
+          admin_key_hash: live.deployment.adminKeyHash,
+          tx_hash: live.txHash,
+        });
+      }
+      const created = await onCreateVault(payload);
+      if (deployment) saveVaultDeployment(created.id, deployment);
+      setPreset(null);
+      onCreatedSuccess(created);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSubmitting(false);
+      setStep("");
+    }
+  }
+
+  return (
+    <div className="stack-md">
+      <div className="view-header">
+        <div>
+          <h1 className="view-title">Mis bóvedas</h1>
+          <span className="field-hint">
+            Cambiá de cuenta o creá una nueva desde un preset en 1 clic
+          </span>
+        </div>
+      </div>
+
+      {/* Existing Vaults */}
+      <section className="section-card">
+        <div className="section-card-head">
+          <h2 className="section-card-title">Cuentas activas ({vaults.length})</h2>
+        </div>
+        {vaults.map((v) => {
+          const isCurrent = v.id === activeVaultId;
+          return (
+            <div key={v.id} className="list-row">
+              <div
+                className="row-main"
+                style={{ cursor: "pointer" }}
+                onClick={() => onSelectVault(v.id)}
+              >
+                <span className={`row-icon ${isCurrent ? "cobalt" : ""}`}>
+                  <IconVault size={16} />
+                </span>
+                <div className="row-text">
+                  <span className="row-title">
+                    {v.name}{" "}
+                    {isCurrent && (
+                      <span className="pill cobalt" style={{ marginLeft: 6 }}>
+                        <IconCheck size={11} /> Activa
+                      </span>
+                    )}
+                  </span>
+                  <span className="row-sub">
+                    {v.threshold} de {v.members.length} firmas · {shortHash(v.wallet_address, 12, 8)}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onOpenAudit(v.id)}
+              >
+                <IconAudit size={14} />
+                Auditar
+              </button>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* 3 Presets in 1 Click */}
+      <div className="stack-sm">
+        <div className="section-card-head">
+          <h2 className="section-card-title">Crear una bóveda</h2>
+        </div>
+        <div className="grid-3">
+          {VAULT_PRESETS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="preset-card"
+              onClick={() => openPreset(item)}
+            >
+              <span className="pill cobalt">
+                {item.kind === "treasury" ? "Multisig M-de-N" : "Smart Card 1-de-1"}
+              </span>
+              <strong style={{ fontSize: 15 }}>{item.name}</strong>
+              <span className="field-hint">{item.tagline}</span>
+              <span
+                style={{
+                  marginTop: "auto",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  color: "var(--primary)",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <IconPlus size={13} /> Configurar
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Create Sheet */}
+      {preset && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPreset(null);
+          }}
+        >
+          <form className="sheet-card" onSubmit={handleSubmit}>
+            <div className="row-between">
+              <div>
+                <span className="kicker">{preset.kicker}</span>
+                <h2>{preset.name}</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={() => setPreset(null)}
+                aria-label="Cerrar"
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="vName">Nombre</label>
+                <input
+                  id="vName"
+                  className="input"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="vTh">Quórum (M de {members.length})</label>
+                <input
+                  id="vTh"
+                  type="number"
+                  min={1}
+                  max={members.length}
+                  className="input tabular"
+                  value={threshold}
+                  onChange={(e) => setThreshold(Number(e.target.value) || 1)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="stack-xs">
+              <div className="row-between">
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Firmantes</label>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    setMembers((prev) => [
+                      ...prev,
+                      { alias: `Firmante ${prev.length + 1}`, role: "signer", key_hash: randomHex(56) },
+                    ])
+                  }
+                >
+                  <IconPlus size={12} /> Agregar
+                </button>
+              </div>
+              {members.map((m, idx) => (
+                <div
+                  key={idx}
+                  style={{ display: "grid", gridTemplateColumns: "130px 1fr", gap: 6 }}
+                >
+                  <input
+                    className="input"
+                    value={m.alias}
+                    onChange={(e) => updateMember(idx, { alias: e.target.value })}
+                  />
+                  <input
+                    className="input mono"
+                    style={{ fontSize: 11.5 }}
+                    value={m.key_hash}
+                    onChange={(e) => updateMember(idx, { key_hash: e.target.value })}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <details className="tech-details">
+              <summary>
+                <span>Límites y guardrails on-chain</span>
+                <IconChevronDown size={14} />
+              </summary>
+              <div className="tech-details-body">
+                <div className="grid-2">
+                  <div className="field">
+                    <label htmlFor="pTx">Tope por tx (ADA)</label>
+                    <input
+                      id="pTx"
+                      type="number"
+                      min={0}
+                      className="input tabular"
+                      value={perTxAda}
+                      onChange={(e) => setPerTxAda(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pPer">Tope período (ADA)</label>
+                    <input
+                      id="pPer"
+                      type="number"
+                      min={0}
+                      className="input tabular"
+                      value={periodAda}
+                      onChange={(e) => setPeriodAda(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="pCool">Cooldown (minutos)</label>
+                  <input
+                    id="pCool"
+                    type="number"
+                    min={0}
+                    className="input tabular"
+                    value={cooldownMin}
+                    onChange={(e) => setCooldownMin(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="pAllow">Allowlist (1 dirección por línea)</label>
+                  <textarea
+                    id="pAllow"
+                    className="textarea mono"
+                    style={{ fontSize: 11.5, minHeight: 56 }}
+                    value={allowListRaw}
+                    onChange={(e) => setAllowListRaw(e.target.value)}
+                  />
+                </div>
+              </div>
+            </details>
+
+            <p className={`mode-line${liveBlocker(walletSession) ? "" : " live"}`}>
+              {liveBlocker(walletSession)
+                ? `Modo demo: ${liveBlocker(walletSession)}`
+                : "Se crea on-chain en dos transacciones: configuración de firmantes y bóveda."}
+            </p>
+            {step && <div className="note-box">{step}</div>}
+            {error && <div className="note-box danger">{error}</div>}
+
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? "Creando bóveda..." : "Crear bóveda"}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

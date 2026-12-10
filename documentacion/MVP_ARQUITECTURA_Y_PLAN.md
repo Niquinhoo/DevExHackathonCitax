@@ -51,7 +51,7 @@ Todas estas verificaciones fueron comprobadas directamente contra el código rea
 Verificado punto por punto contra `documentacion/Requisitos.md`, las 19 slides del kickoff y la charla del CEO de `alwaystrue`:
 
 - [ ] **Repo público nuevo, primer commit `cardano-init`:** Cumplido (mantener todo mergeado en `main` antes del 13/12 18:00 UTC porque el bot hace fork automático).
-- [ ] **Kickoff Form enviado hoy (10/12 antes de 23:59 UTC / 20:59 ART)** + todos los miembros registrados en **Luma y Discord**.
+- [x] **Kickoff Form enviado hoy (10/12 antes de 23:59 UTC / 20:59 ART)** *(confirmar que todos los miembros estén registrados en Luma y Discord)*.
 - [ ] **`just build` pasa sin errores:** compila `on-chain` (`blueprint/plutus.json`) + `off-chain` (`dist/`).
 - [ ] **`just test` pasa al 100%:** tests unitarios Aiken (propios + casos de ataque/rechazo) + tests unitarios Vitest (`off-chain`) + test end-to-end en **Yaci DevKit** (`just test-integration`).
 - [ ] **Uso correcto de `cardano-init` y `ContractsLibrary`:** conserva intacto el contrato `blueprint/plutus.json` + `.env`, compone `Settings` + `Smart Wallet` + `Vesting`, y agrega 2 validadores propios (`protocol_fee_guard`, `milestone_escrow`).

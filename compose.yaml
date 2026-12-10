@@ -1,0 +1,20 @@
+# Dev environment: `docker compose up -d --build`, then `docker compose exec dev bash`.
+services:
+  dev:
+    build: .devcontainer
+    volumes:
+      - .:/workspace
+      # Linux node_modules/target stay in volumes, never mixed with Windows ones.
+      - off-chain-node_modules:/workspace/off-chain/node_modules
+      - front-node_modules:/workspace/front-react-vite/node_modules
+      - api-target:/workspace/api-rust/target
+      - cargo-registry:/usr/local/cargo/registry
+    ports:
+      - "5173:5173" # vite: run `npm run dev -- --host`
+      - "8080:8080" # api-rust
+
+volumes:
+  off-chain-node_modules:
+  front-node_modules:
+  api-target:
+  cargo-registry:

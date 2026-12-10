@@ -1,0 +1,822 @@
+import { useEffect, useState } from "react";
+import { cardanoscanAddressUrl, missingConfig } from "../config";
+import {
+  apiClient,
+  type AgentSimulateResponse,
+  type CreateProposalPayload,
+  type MilestoneEscrow,
+  type PayrollStream,
+  type Proposal,
+  type Vault,
+} from "../lib/api";
+import { computeVestedPreview, formatAdaCompact, shortHash, statusLabel } from "../lib/citaxProtocol";
+import { fetchAddressBalanceLovelace } from "../lib/provider";
+import { errorMessage, getVaultDeployment, liveBlocker, liveDeposit, liveMode } from "../lib/citax";
+import type { ConnectedWalletSession } from "../lib/wallet";
+import {
+  IconArrowDown,
+  IconAudit,
+  IconChevronDown,
+  IconChevronRight,
+  IconCopy,
+  IconExternal,
+  IconPullRequest,
+  IconRefresh,
+  IconSend,
+  IconShield,
+  IconStream,
+  IconVault,
+  IconX,
+} from "./Icons";
+import { PreFlightSimulator } from "./PreFlightSimulator";
+
+interface DashboardProps {
+  vaults: Vault[];
+  vault: Vault;
+  onSelectVault: (id: string) => void;
+  proposals: Proposal[];
+  streams: PayrollStream[];
+  escrows: MilestoneEscrow[];
+  walletSession: ConnectedWalletSession | null;
+  onCreateProposal: (vaultId: string, payload: CreateProposalPayload) => Promise<void>;
+  onOpenAudit: (vaultId: string) => void;
+  onOpenInbox: () => void;
+  onOpenPayroll: () => void;
+  walletBar: React.ReactNode;
+}
+
+export function Dashboard({
+  vaults,
+  vault,
+  onSelectVault,
+  proposals,
+  streams,
+  escrows,
+  walletSession,
+  onCreateProposal,
+  onOpenAudit,
+  onOpenInbox,
+  onOpenPayroll,
+  walletBar,
+}: DashboardProps) {
+  const [balancesByAddress, setBalancesByAddress] = useState<
+    Record<string, { lovelace: bigint; utxoCount: number } | { error: true }>
+  >({});
+  const [loadingBalance, setLoadingBalance] = useState(false);
+  const [showSendSheet, setShowSendSheet] = useState(false);
+  const [showDepositSheet, setShowDepositSheet] = useState(false);
+  const [showAgentSheet, setShowAgentSheet] = useState(false);
+  const [agentAddr, setAgentAddr] = useState(
+    () => vault.rules.allow_list?.[0] ?? "addr_test1approved_vendor_api_001",
+  );
+  const [agentAda, setAgentAda] = useState("10");
+  const [agentCooldownTest, setAgentCooldownTest] = useState(false);
+  const [agentSimBusy, setAgentSimBusy] = useState(false);
+  const [agentSimResult, setAgentSimResult] = useState<AgentSimulateResponse | null>(null);
+  const [depositAda, setDepositAda] = useState("250");
+  const [depositNote, setDepositNote] = useState("");
+  const [depositing, setDepositing] = useState(false);
+  const [copiedAddr, setCopiedAddr] = useState(false);
+
+  const vaultProposals = proposals.filter((p) => p.vault_id === vault.id);
+  const vaultStreams = streams.filter((s) => s.vault_id === vault.id);
+  const vaultEscrows = escrows.filter((e) => e.vault_id === vault.id);
+  const pendingProposals = vaultProposals.filter(
+    (p) => p.status === "pending" || p.status === "ready"
+  );
+
+  async function refreshOnChainBalance() {
+    if (missingConfig().length > 0) return;
+    setLoadingBalance(true);
+    try {
+      const res = await fetchAddressBalanceLovelace(vault.wallet_address);
+      setBalancesByAddress((prev) => ({
+        ...prev,
+        [vault.wallet_address]: {
+          lovelace: res.lovelace,
+          utxoCount: res.utxos.length,
+        },
+      }));
+    } catch {
+      setBalancesByAddress((prev) => ({
+        ...prev,
+        [vault.wallet_address]: { error: true },
+      }));
+    } finally {
+      setLoadingBalance(false);
+    }
+  }
+
+  useEffect(() => {
+    if (missingConfig().length > 0) return;
+    let active = true;
+    fetchAddressBalanceLovelace(vault.wallet_address)
+      .then((res) => {
+        if (active) {
+          setBalancesByAddress((prev) => ({
+            ...prev,
+            [vault.wallet_address]: {
+              lovelace: res.lovelace,
+              utxoCount: res.utxos.length,
+            },
+          }));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setBalancesByAddress((prev) => ({
+            ...prev,
+            [vault.wallet_address]: { error: true },
+          }));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [vault.wallet_address]);
+
+  const balanceEntry = balancesByAddress[vault.wallet_address];
+  const currentLive = balanceEntry && !("error" in balanceEntry) ? balanceEntry : null;
+  const balanceUnavailable =
+    missingConfig().length > 0 || (balanceEntry !== undefined && "error" in balanceEntry);
+  const effectiveBalanceAda = currentLive ? Number(currentLive.lovelace) / 1_000_000 : 0;
+  const smartAccountVault = vaults.find((v) => v.kind === "smart_account");
+  const hasAgentGuardrails = Boolean(
+    vault.rules.per_tx_limit_lovelace ||
+      vault.rules.period_limit_lovelace ||
+      vault.rules.cooldown_ms ||
+      (vault.rules.allow_list && vault.rules.allow_list.length > 0),
+  );
+
+  async function copyAddress() {
+    await navigator.clipboard.writeText(vault.wallet_address).catch(() => {});
+    setCopiedAddr(true);
+    setTimeout(() => setCopiedAddr(false), 1500);
+  }
+
+  async function handleDepositSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const amount = Number(depositAda);
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const deployment = getVaultDeployment(vault.id);
+    if (!walletSession || !deployment || liveBlocker(walletSession)) {
+      setDepositNote(`Enviá ${amount.toLocaleString("en-US")} tADA a la dirección de arriba desde cualquier wallet.`);
+      return;
+    }
+    setDepositing(true);
+    setDepositNote("Firmá el depósito en tu wallet…");
+    try {
+      const txHash = await liveDeposit(walletSession, deployment, BigInt(Math.round(amount * 1_000_000)));
+      setDepositNote(`Depósito enviado: ${shortHash(txHash, 10, 6)}. El saldo se actualiza al confirmarse.`);
+    } catch (err) {
+      setDepositNote(`No se pudo depositar: ${errorMessage(err)}`);
+    } finally {
+      setDepositing(false);
+    }
+  }
+
+  async function runAgentSimulation(recipient: string, ada: number, triggerCooldown = false) {
+    const amountLovelace = Math.max(1, Math.round(ada * 1_000_000));
+    setAgentSimBusy(true);
+    try {
+      const res = await apiClient.simulateAgentSpend(vault.id, {
+        recipient: recipient.trim(),
+        amount_lovelace: amountLovelace,
+        simulated_last_spend_at_ms: triggerCooldown ? Date.now() - 5_000 : undefined,
+      });
+      setAgentSimResult(res);
+    } catch {
+      // Offline fallback mirroring api-rust guardrails so the sandbox works even without api-rust
+      const bps = vault.rules.protocol_fee_bps ?? 50;
+      const fee = bps === 0 ? 0 : Math.max(1_500_000, Math.ceil((amountLovelace * bps) / (10_000 - bps)));
+      const outflow = amountLovelace + fee;
+      const checks = [];
+      if (vault.rules.per_tx_limit_lovelace) {
+        const ok = outflow < vault.rules.per_tx_limit_lovelace;
+        checks.push({
+          rule: "lovelace_spending_limit",
+          passed: ok,
+          detail: ok
+            ? `Outflow ${outflow} < tope ${vault.rules.per_tx_limit_lovelace} lovelace`
+            : `Bloqueado on-chain: outflow ${outflow} >= tope ${vault.rules.per_tx_limit_lovelace} lovelace`,
+        });
+      }
+      if (vault.rules.cooldown_ms) {
+        const ok = !triggerCooldown;
+        checks.push({
+          rule: "spending_window",
+          passed: ok,
+          detail: ok
+            ? `Cooldown de ${vault.rules.cooldown_ms} ms cumplido`
+            : `Bloqueado on-chain: ventana anti-loop (${vault.rules.cooldown_ms} ms) activa`,
+        });
+      }
+      if (vault.rules.allow_list && vault.rules.allow_list.length > 0) {
+        const ok = vault.rules.allow_list.includes(recipient.trim());
+        checks.push({
+          rule: "full_recipient_allow_list",
+          passed: ok,
+          detail: ok
+            ? "Proveedor aprobado en allowlist"
+            : "Bloqueado on-chain: destinatario fuera de allowlist",
+        });
+      }
+      checks.push({
+        rule: "protocol_fee_guard",
+        passed: bps <= 500,
+        detail: `Fee ${bps} bps -> ${fee} lovelace con FeeTag`,
+      });
+      const allowed = checks.every((c) => c.passed);
+      const countLabel = checks.length === 1 ? "1 guardrail on-chain" : `${checks.length} guardrails on-chain`;
+      setAgentSimResult({
+        vault_id: vault.id,
+        allowed,
+        summary: allowed
+          ? `Pago de agente IA APROBADO por ${countLabel}.`
+          : `Pago de agente IA BLOQUEADO on-chain por: ${checks.filter((c) => !c.passed).map((c) => c.rule).join(", ")}`,
+        requested_lovelace: amountLovelace,
+        protocol_fee_lovelace: fee,
+        total_outflow_lovelace: outflow,
+        checks,
+      });
+    } finally {
+      setAgentSimBusy(false);
+    }
+  }
+
+  return (
+    <div className="dashboard-grid">
+      <div className="dashboard-primary">
+      <header className="hero">
+        <div className="hero-art" aria-hidden="true">
+          <span className="outer-orbit" />
+          <span className="inner-orbit" />
+          <span className="light-orbit" />
+        </div>
+
+        <div className="hero-top">
+          <span className="brand-group">
+            <span className="brand-mark">
+              <IconVault size={16} />
+            </span>
+            <span className="brand-name">Citax Vault</span>
+          </span>
+          {walletBar}
+        </div>
+
+        <div className="hero-intro">
+          <h1>{vault.name}</h1>
+          <div className="row-wrap">
+            {vaults.length > 1 && (
+              <label className="switch-chip">
+                <span>Cambiar bóveda</span>
+                <IconChevronDown size={14} />
+                <select
+                  aria-label="Cambiar de bóveda"
+                  value={vault.id}
+                  onChange={(e) => onSelectVault(e.target.value)}
+                >
+                  {vaults.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              type="button"
+              className="icon-circle-btn"
+              onClick={() => void refreshOnChainBalance()}
+              disabled={loadingBalance}
+              aria-label="Actualizar saldo on-chain"
+              title="Actualizar saldo on-chain"
+            >
+              <IconRefresh size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="balance-block">
+          <span className="balance-label">
+            {currentLive
+              ? `Saldo on-chain · ${currentLive.utxoCount} UTxO`
+              : balanceUnavailable
+                ? "Sin conexión on-chain"
+                : `Consultando ${vault.network}…`}
+          </span>
+          <strong
+            className="balance-amount"
+            title={currentLive ? formatAdaCompact(currentLive.lovelace) : "Consultando saldo on-chain"}
+          >
+            {currentLive
+              ? effectiveBalanceAda.toLocaleString("en-US", { maximumFractionDigits: 2 })
+              : "—"}{" "}
+            <small>ADA</small>
+          </strong>
+          <button type="button" className="hero-address" onClick={() => void copyAddress()}>
+            <span className="mono">{shortHash(vault.wallet_address, 12, 8)}</span>
+            <IconCopy size={13} />
+            <span>{copiedAddr ? "Copiada" : "Copiar"}</span>
+          </button>
+        </div>
+
+        <div className="hero-footer">
+          <div className="hero-activity">
+            <span className="count-pill">
+              {vault.kind === "treasury"
+                ? `Firma ${vault.threshold} de ${vault.members.length}`
+                : "Tarjeta 1 de 1"}
+            </span>
+            <span className="hero-hint">{vault.network}</span>
+          </div>
+          <button type="button" className="hero-link" onClick={() => onOpenAudit(vault.id)}>
+            <IconAudit size={17} />
+            Auditoría pública
+            <IconChevronRight size={16} />
+          </button>
+        </div>
+      </header>
+
+      <button type="button" className="primary-cta" onClick={() => setShowSendSheet(true)}>
+        <span className="cta-lead"><IconSend size={20} /></span>
+        Enviar desde la bóveda
+        <span className="cta-trail"><IconChevronRight size={18} /></span>
+      </button>
+
+      <div className="quick-actions">
+        <button
+          type="button"
+          className="quick-btn"
+          onClick={() => {
+            setDepositNote("");
+            setShowDepositSheet(true);
+          }}
+        >
+          <span className="quick-icon"><IconArrowDown size={16} /></span>
+          <span className="quick-label">Depositar</span>
+        </button>
+        <button type="button" className="quick-btn" onClick={onOpenPayroll}>
+          <span className="quick-icon"><IconStream size={16} /></span>
+          <span className="quick-label">Nómina</span>
+        </button>
+        <button type="button" className="quick-btn" onClick={onOpenInbox}>
+          <span className="quick-icon"><IconPullRequest size={16} /></span>
+          <span className="quick-label">Firmas</span>
+        </button>
+        <button
+          type="button"
+          className="quick-btn"
+          onClick={() => {
+            setAgentSimResult(null);
+            setShowAgentSheet(true);
+          }}
+        >
+          <span className="quick-icon"><IconShield size={16} /></span>
+          <span className="quick-label">Agente IA</span>
+        </button>
+      </div>
+      </div>
+
+      <div className="dashboard-secondary">
+      {/* PENDING MULTISIG ACTION BANNER */}
+      {pendingProposals.length > 0 && (
+        <button type="button" className="action-banner" onClick={onOpenInbox}>
+          <div className="row-main">
+            <span className="row-icon cobalt">
+              <IconPullRequest size={16} />
+            </span>
+            <div className="row-text">
+              <span className="row-title">
+                {pendingProposals.length === 1
+                  ? "1 aprobación pendiente"
+                  : `${pendingProposals.length} aprobaciones pendientes`}
+              </span>
+              <span className="row-sub">
+                Revisá y firmá propuestas multisig de {vault.name}
+              </span>
+            </div>
+          </div>
+          <IconChevronRight size={16} style={{ color: "var(--primary)", flexShrink: 0 }} />
+        </button>
+      )}
+
+      {/* CLEAN RECENT ACTIVITY LIST */}
+      <section className="section-card">
+        <div className="section-card-head">
+          <h2 className="section-card-title">Movimientos recientes</h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenPayroll}>
+            Ver todos <IconChevronRight size={15} />
+          </button>
+        </div>
+
+        {vaultProposals.length === 0 && vaultStreams.length === 0 && vaultEscrows.length === 0 ? (
+          <div className="list-row">
+            <span className="row-sub">Todavía no hay movimientos en esta bóveda.</span>
+          </div>
+        ) : (
+          <>
+            {vaultProposals.slice(0, 2).map((p) => (
+              <div
+                key={p.id}
+                className="list-row clickable"
+                onClick={onOpenInbox}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") onOpenInbox();
+                }}
+              >
+                <div className="row-main">
+                  <span className="row-icon cobalt">
+                    <IconPullRequest size={15} />
+                  </span>
+                  <div className="row-text">
+                    <span className="row-title">{p.description}</span>
+                    <span className="row-sub">
+                      Firmas {p.signed_by.length}/{p.threshold} · {statusLabel(p.kind)}
+                    </span>
+                  </div>
+                </div>
+                <div className="row-right">
+                  <strong className="tabular">{formatAdaCompact(p.amount_lovelace)}</strong>
+                  <span className={`pill ${p.status === "ready" || p.status === "submitted" ? "ok" : "cobalt"}`}>
+                    {statusLabel(p.status)}
+                  </span>
+                </div>
+              </div>
+            ))}
+
+            {vaultStreams.slice(0, 2).map((s) => {
+              const v = computeVestedPreview(s);
+              return (
+                <div
+                  key={s.id}
+                  className="list-row clickable"
+                  onClick={onOpenPayroll}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") onOpenPayroll();
+                  }}
+                >
+                  <div className="row-main">
+                    <span className="row-icon">
+                      <IconStream size={15} />
+                    </span>
+                    <div className="row-text">
+                      <span className="row-title">{s.beneficiary_alias}</span>
+                      <span className="row-sub">
+                        Nómina Vesting · {v.progressPct.toFixed(0)}% devengado
+                      </span>
+                    </div>
+                  </div>
+                  <div className="row-right">
+                    <strong className="tabular">{formatAdaCompact(s.total_lovelace)}</strong>
+                    <span className="pill">{statusLabel(s.status)}</span>
+                  </div>
+                </div>
+              );
+            })}
+
+            {vaultEscrows.slice(0, 2).map((e) => (
+              <div
+                key={e.id}
+                className="list-row clickable"
+                onClick={onOpenPayroll}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") onOpenPayroll();
+                }}
+              >
+                <div className="row-main">
+                  <span className="row-icon">
+                    <IconShield size={15} />
+                  </span>
+                  <div className="row-text">
+                    <span className="row-title">{e.title}</span>
+                    <span className="row-sub">Escrow · {e.payee_alias}</span>
+                  </div>
+                </div>
+                <div className="row-right">
+                  <strong className="tabular">{formatAdaCompact(e.amount_lovelace)}</strong>
+                  <span className="pill">{statusLabel(e.status)}</span>
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+
+      {/* COLLAPSIBLE ON-CHAIN & GUARDRAILS DETAILS (Hidden by default for calm UX) */}
+      <details className="tech-details">
+        <summary>
+          <span className="row-wrap" style={{ gap: 6 }}>
+            <IconShield size={14} />
+            Reglas de seguridad y datos on-chain
+          </span>
+          <IconChevronDown size={14} />
+        </summary>
+        <div className="tech-details-body">
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <span className="pill cobalt">
+              Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
+            </span>
+            {vault.rules.per_tx_limit_lovelace && (
+              <span className="pill">
+                Tope/tx: {formatAdaCompact(vault.rules.per_tx_limit_lovelace)}
+              </span>
+            )}
+            {vault.rules.period_limit_lovelace && (
+              <span className="pill">
+                Período: {formatAdaCompact(vault.rules.period_limit_lovelace)}
+              </span>
+            )}
+            {vault.rules.cooldown_ms && (
+              <span className="pill">
+                Cooldown: {Math.round(vault.rules.cooldown_ms / 60_000)}m
+              </span>
+            )}
+            {vault.rules.allow_list && vault.rules.allow_list.length > 0 && (
+              <span className="pill">
+                Allowlist: {vault.rules.allow_list.length} dir.
+              </span>
+            )}
+          </div>
+
+          <div className="code-panel">
+            <div className="code-head">
+              <span>{vault.id}</span>
+              <span>{vault.network}</span>
+            </div>
+            <div className="code-body">
+              <div className="code-kv">
+                <span className="code-k">wallet_address</span>
+                <span className="code-v">
+                  <a
+                    href={cardanoscanAddressUrl(vault.wallet_address)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                   
+                  >
+                    {shortHash(vault.wallet_address, 18, 10)} <IconExternal size={11} />
+                  </a>
+                </span>
+                <span className="code-k">wallet_policy</span>
+                <span className="code-v">{shortHash(vault.wallet_policy, 18, 10)}</span>
+                <span className="code-k">settings_nft</span>
+                <span className="code-v">{shortHash(vault.settings_policy, 18, 10)}</span>
+                <span className="code-k">firmantes</span>
+                <span className="code-v">
+                  {vault.members.map((m) => m.alias).join(" · ")}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </details>
+      </div>
+
+      {/* SEND SHEET (with inline Pre-Flight Simulator) */}
+      {showSendSheet && (
+        <PreFlightSimulator
+          vault={vault}
+          vaultBalanceAda={effectiveBalanceAda}
+          walletSession={walletSession}
+          onCreateProposal={onCreateProposal}
+          onClose={() => setShowSendSheet(false)}
+        />
+      )}
+
+      {/* DEPOSIT SHEET */}
+      {showDepositSheet && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Depositar ADA"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowDepositSheet(false);
+          }}
+        >
+          <form className="sheet-card" onSubmit={(e) => void handleDepositSubmit(e)}>
+            <div className="row-between">
+              <h2>Depositar en {vault.name}</h2>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={() => setShowDepositSheet(false)}
+                aria-label="Cerrar"
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            <div className="code-panel">
+              <div className="code-head">
+                <span>Dirección de bóveda ({vault.network})</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: "2px 8px", fontSize: 11 }}
+                  onClick={() => void copyAddress()}
+                >
+                  <IconCopy size={11} /> {copiedAddr ? "Copiada" : "Copiar"}
+                </button>
+              </div>
+              <div className="code-body">{vault.wallet_address}</div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="depAda">Monto a depositar (ADA)</label>
+              <input
+                id="depAda"
+                type="number"
+                min={2}
+                step="any"
+                className="input amount-input"
+                value={depositAda}
+                onChange={(e) => setDepositAda(e.target.value)}
+                required
+              />
+            </div>
+
+            <p className={`mode-line${liveMode(walletSession, vault.id).live ? " live" : ""}`}>
+              {liveMode(walletSession, vault.id).text}
+            </p>
+            {depositNote && <div className="note-box">{depositNote}</div>}
+
+            <div className="row-between" style={{ gap: 12 }}>
+              <span className="field-hint">Preserva el NFT y las reglas activas.</span>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ flex: "1 1 160px" }}
+                disabled={depositing}
+              >
+                <IconArrowDown size={14} />
+                {depositing ? "Firmando…" : "Depositar"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* AI AGENT SANDBOX SHEET */}
+      {showAgentSheet && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Simulador de Agente IA"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAgentSheet(false);
+          }}
+        >
+          <div className="sheet-card stack-sm">
+            <div className="row-between">
+              <div>
+                <h2>AI Agent Card · Sandbox</h2>
+                <span className="field-hint">
+                  Probá los guardrails on-chain de {vault.name} frente a pagos autónomos o ataques.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={() => setShowAgentSheet(false)}
+                aria-label="Cerrar"
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            {!hasAgentGuardrails && (
+              <div className="note-box" style={{ display: "grid", gap: 8 }}>
+                <span>
+                  <strong>{vault.name}</strong> es una Tesorería M-de-N (protegida por quórum{" "}
+                  {vault.threshold}-de-{vault.members.length}, sin límites de tarjeta de agente IA).
+                </span>
+                {smartAccountVault && smartAccountVault.id !== vault.id && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      onSelectVault(smartAccountVault.id);
+                      setAgentAddr(smartAccountVault.rules.allow_list?.[0] ?? "");
+                      setAgentSimResult(null);
+                    }}
+                  >
+                    Cambiar a {smartAccountVault.name}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={agentSimBusy}
+                onClick={() => {
+                  const safeAddr = vault.rules.allow_list?.[0] ?? "addr_test1approved_vendor_api_001";
+                  setAgentAddr(safeAddr);
+                  setAgentAda("10");
+                  setAgentCooldownTest(false);
+                  void runAgentSimulation(safeAddr, 10, false);
+                }}
+              >
+                Simular pago válido (10 ADA)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={agentSimBusy}
+                onClick={() => {
+                  const badAddr = "addr_test1attacker_prompt_injection_999";
+                  setAgentAddr(badAddr);
+                  setAgentAda("800");
+                  setAgentCooldownTest(true);
+                  void runAgentSimulation(badAddr, 800, true);
+                }}
+              >
+                Simular ataque / loop (800 ADA)
+              </button>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="agAddr">Proveedor destino</label>
+                <input
+                  id="agAddr"
+                  className="input mono"
+                  style={{ fontSize: 11.5 }}
+                  value={agentAddr}
+                  onChange={(e) => setAgentAddr(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="agAda">Monto (ADA)</label>
+                <input
+                  id="agAda"
+                  type="number"
+                  min={1}
+                  step="any"
+                  className="input tabular"
+                  value={agentAda}
+                  onChange={(e) => setAgentAda(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-ink"
+              disabled={agentSimBusy}
+              onClick={() => void runAgentSimulation(agentAddr, Number(agentAda) || 1, agentCooldownTest)}
+            >
+              {agentSimBusy ? "Evaluando reglas…" : "Evaluar contra guardrails on-chain"}
+            </button>
+
+            {agentSimResult && (
+              <div className="stack-sm">
+                <div className={`note-box ${agentSimResult.allowed ? "ok" : "danger"}`}>
+                  <strong>{agentSimResult.summary}</strong>
+                  <div style={{ fontSize: 12, marginTop: 4 }}>
+                    Outflow total: {formatAdaCompact(agentSimResult.total_outflow_lovelace)} (fee:{" "}
+                    {formatAdaCompact(agentSimResult.protocol_fee_lovelace)})
+                  </div>
+                </div>
+                <div className="stack-xs" style={{ display: "grid", gap: 6 }}>
+                  {agentSimResult.checks.map((c) => (
+                    <div
+                      key={c.rule}
+                      className="row-between"
+                      style={{
+                        flexWrap: "nowrap",
+                        alignItems: "center",
+                        padding: "8px 12px",
+                        borderRadius: 12,
+                        background: "var(--surface)",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <strong className="mono" style={{ fontSize: 11.5 }}>{c.rule}</strong>
+                        <div className="field-hint">{c.detail}</div>
+                      </div>
+                      <span className={`pill ${c.passed ? "ok" : "danger"}`} style={{ flexShrink: 0 }}>
+                        {c.passed ? "OK" : "BLOQUEADO"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

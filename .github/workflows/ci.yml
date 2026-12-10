@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Same toolchain versions as .devcontainer/Dockerfile.
+env:
+  AIKEN_VERSION: v1.1.24
+  JUST_VERSION: 1.40.0
+  YACI_DEVKIT_VERSION: 0.12.0
+
+jobs:
+  build-test:
+    name: Build + unit tests (on-chain, off-chain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: off-chain/package-lock.json
+      - name: Install aiken and just
+        run: |
+          curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
+          curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin just
+          aiken --version && just --version
+      - name: Build (blueprint first, then off-chain)
+        run: just build
+      - name: On-chain tests
+        run: just test-on-chain
+      - name: Off-chain tests (devnet E2E skips here)
+        run: just test-off-chain
+
+  e2e-devnet:
+    name: E2E on Yaci devnet
+    needs: build-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: off-chain/package-lock.json
+      - name: Install aiken, just and yaci-devkit
+        run: |
+          curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
+          curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin just
+          npm install -g --fetch-retries=5 --fetch-timeout=600000 "@bloxbean/yaci-devkit@${YACI_DEVKIT_VERSION}"
+      - name: Build blueprint and off-chain deps
+        run: |
+          just build-on-chain
+          npm --prefix off-chain ci --no-fund --no-audit
+          npm --prefix off-chain run bundle-blueprint
+      - name: Start devnet
+        run: |
+          nohup yaci-devkit up --enable-yaci-store > yaci.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fs http://localhost:8080/api/v1/blocks/latest >/dev/null \
+              && curl -fs http://localhost:10000/local-cluster/api/admin/devnet/tip >/dev/null; then
+              echo "devnet up after ${i}x2s"; exit 0
+            fi
+            sleep 2
+          done
+          tail -n 80 yaci.log; exit 1
+      - name: Citax end-to-end
+        working-directory: off-chain
+        env:
+          INDEXER_URL: http://localhost:8080/api/v1/
+          YACI_ADMIN_URL: http://localhost:10000
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+        run: npx vitest run src/contract.integration.test.ts
+      - name: Devnet log on failure
+        if: failure()
+        run: tail -n 120 yaci.log

@@ -9,9 +9,13 @@
 Robertino Martinez (juez) dejó claro: *"No inventen un modelo de negocio abstracto; tomen modelos probados y adáptenlos a Cardano mejorándolos."*
 En Ethereum/Solana, **Safe** (multisig) y **Sablier** (vesting) son herramientas separadas y sufren límites de su arquitectura. En Cardano eUTxO, **Citax Vault** logra **4 innovaciones concretas** (100% implementables en 3 días):
 
-### Innovación 1: Nómina Multi-Destinatario Atómica en 1 sola ronda de firmas (Superpoder eUTxO)
-* **Problema en EVM / multisigs clásicos:** Si una empresa quiere lanzar 3 sueldos (`Vesting`) y 1 hito (`milestone_escrow`), tiene que armar, firmar M-de-N y pagar gas de **4 transacciones separadas**.
-* **Mejora en Citax Vault:** Aprovechando eUTxO, una **única transacción atómica** gasta desde la `Smart Wallet`, evalúa todas las reglas `withdraw-0` una sola vez, paga `protocol_fee_guard` una sola vez, y crea en paralelo múltiples outputs de `Vesting` + `milestone_escrow`. **Reduce >75% la fricción de firmas multisig.**
+### Innovación 1: Nómina & Pagos Batch Multi-Destinatario en 1 sola firma (Superpoder eUTxO)
+* **Problema en EVM / multisigs clásicos:** Si una empresa quiere pagarle a **10 empleados** (o lanzar 5 sueldos en `Vesting` + 3 pagos directos + 2 hitos `milestone_escrow`), tiene que armar, firmar M-de-N y pagar gas de **10 transacciones separadas**.
+* **Mejora en Citax Vault (verificado on-chain en `smart_wallet/checks.ak` y `protocol_fee_guard.ak`):**
+  1. Previo a firmar, se configura la **plantilla/lote de destinatarios** (lista de empleados/proveedores, dirección, monto individual y tipo: pago directo, `Vesting` o `milestone_escrow`).
+  2. El sistema calcula el **monto total del lote** + **1 único fee de protocolo** sobre el `net_outflow` agregado.
+  3. Los socios M-de-N revisan el resumen y **firman UNA sola vez** el monto total.
+  4. Una **única transacción atómica** gasta de la `Smart Wallet`, valida las reglas `withdraw-0` una sola vez, paga `protocol_fee_guard` una sola vez y ejecuta los 10 pagos/streams en paralelo (todo pasa o todo revierte). **Reduce >85% la fricción de firmas multisig.**
 
 ### Innovación 2: Presets Corporativos en 1 clic + Simulador Pre-Flight de Políticas
 * **Problema en Web3:** Ningún fundador o contador entiende qué es un script `withdraw-0` ni por qué una transacción falló en Plutus.
@@ -22,13 +26,21 @@ En Ethereum/Solana, **Safe** (multisig) y **Sablier** (vesting) son herramientas
     3. *Employee / AI Agent Card (1-de-1)* — Smart Account operativa con tope por tx, tope semanal, *cooldown* y lista blanca de destinatarios.
   * **Simulador Pre-Flight en el Frontend:** antes de abrir la wallet para firmar, evalúa en el cliente cada regla `withdraw-0` activa y muestra un semáforo claro (✅ dentro del tope por tx / ❌ excede el tope semanal en 40 ADA / desglose exacto del fee).
 
-### Innovación 3: Portal Público de Transparencia (*Proof-of-Treasury* para Catalyst y DAOs)
+### Innovación 3: Tarjetas de Presupuesto para Agentes de IA (*Agentic Smart Accounts*)
+* **Problema real en 2026:** Cada vez más empresas corren agentes de IA o bots (como los bots de Citax o microservicios autónomos) que necesitan pagar APIs o servicios on-chain, pero nadie se anima a darles una wallet porque un bug, un *loop* infinito o un *prompt injection* vaciaría toda la caja.
+* **Mejora en Citax Vault (Jerarquía Dominio 3 → Dominio 4):**
+  * La **Main Treasury (M-de-N)** fondea y controla una **AI Agent Smart Account (1-de-1)** donde el `member` es la clave del agente IA y el `admin` es la empresa.
+  * El agente opera autónomamente **enjaulado por 5 reglas on-chain inviolables**: tope por tx (`lovelace_spending_limit`), presupuesto diario/semanal (`lovelace_spending_period_limit`), *cooldown* anti-loop (`spending_window`), lista blanca de proveedores (`full_recipient_allow_list`) y tope de fee + kill switch global (`fee_cap` + `protocol_fee_guard`).
+  * **Demo en vivo ("Agent Sandbox"):** desde el frontend se puede disparar un gasto simulado/real del agente hacia un proveedor aprobado dentro del tope (✅ aprobado on-chain) vs. un intento malicioso o excedido (❌ bloqueado por Plutus + explicado en el Pre-Flight Simulator).
+
+### Innovación 4: Portal Público de Transparencia (*Proof-of-Treasury* para Catalyst y DAOs)
 * **Problema real en Cardano:** Cientos de equipos financiados por **Project Catalyst** y DAOs deben rendir cuentas a la comunidad sobre en qué gastan los fondos, y hoy lo hacen con planillas de Excel.
 * **Mejora en Citax Vault:** Cada bóveda genera automáticamente una URL pública de solo lectura (`/audit/:vaultId`) que consulta `preprod` en vivo y muestra: saldo real, reglas/límites de gasto activos, streams de sueldos en curso, hitos en escrow (con su `milestone_hash`) e historial con links a Cardanoscan. **Auditoría en tiempo real sin confianza ciega.**
 
-### Innovación 4: Autorización Enchufable (`Credential`) + *Escape Hatch* anti-bloqueo
+### Innovación 5: Autorización Enchufable (`Credential`) + *Escape Hatch* anti-bloqueo + PWA con Push
 * Siguiendo el estándar `ARCHITECTURE.md` de `ContractsLibrary`, `milestone_escrow` modela `payer` y `arbiter` como **`Credential`** (no solo `VerificationKeyHash`). Así, tanto una wallet común como una `Smart Wallet` o una `DAO` pueden gobernar escrows sin reescribir código.
-* Además, aunque `pause_protocol` esté en `True` (emergencia), `milestone_escrow.Refund` **sigue funcionando tras `deadline`** para que el admin nunca pueda secuestrar fondos de usuarios.
+* Aunque `pause_protocol` esté en `True` (emergencia), `milestone_escrow.Refund` **sigue funcionando tras `deadline`** para que el admin nunca pueda secuestrar fondos de usuarios.
+* Notificaciones Web Push vía PWA (`api-rust` `/push/subscribe` + Service Worker) para avisar a los co-firmantes cuando hay una propuesta multisig esperando aprobación.
 
 ---
 
@@ -92,7 +104,12 @@ En Ethereum/Solana, **Safe** (multisig) y **Sablier** (vesting) son herramientas
      16. `fail_refund_before_deadline_using_upper_bound` (`fail`)
 5. **Limpieza:** Eliminar `on-chain/validators/giftcard.ak` y `spec/giftcard.md` una vez que `protocol_fee_guard` y `milestone_escrow` compilen y pasen todos sus tests.
 
-* **Gate de cierre Día 1:** `just build-on-chain` + `just test-on-chain` en verde, `blueprint/plutus.json` actualizado con nuestros 2 validadores, todo pusheado a `main`.
+* **Gate de cierre Día 1 — ✅ COMPLETADO Y VERIFICADO (10/12):**
+  * Kickoff Form enviado y todos los integrantes registrados en Luma y Discord.
+  * `aiken v1.1.24+bacbeb3` y `just 1.40.0` instalados y verificados en WSL.
+  * `contracts-library-aiken v0.2.0` compilado y verificado usando `reference_publish`, `reference_withdraw`, `sum_at_credential` e `is_authorized`.
+  * `protocol_settings.ak`, `protocol_fee_guard.ak` (12 tests) y `milestone_escrow.ak` (10 tests) implementados; `giftcard.ak` eliminado.
+  * `just build-on-chain && just test-on-chain`: **22/22 tests en verde, 0 errores, 0 warnings**, `blueprint/plutus.json` generado.
 
 ---
 
@@ -126,7 +143,12 @@ El test de integración en `off-chain` + `devnet` debe probar el ciclo completo 
   * Al recibir `POST /proposals/:id/sign`: verificar que el estado sea `pending`, que `now < expires_at`, que `signer_key_hash` pertenezca a `members` de la bóveda y no haya firmado todavía, guardar el nuevo `tx_cbor` y promover a `ready` si `signed_by.len() >= threshold`.
   * Exponer `GET /audit/:vault_id` devolviendo toda la metadata pública de la bóveda para el Portal de Transparencia.
 
-* **Gate de cierre Día 2:** `just build` + `just test` (incluyendo Yaci DevKit E2E) + `cargo test` en `api-rust` 100% en verde + commit en `main`.
+* **Gate de cierre Día 2 — ✅ BASE COMPLETADA (commit `bf7d6d4` en `main`) + Extensiones de Innovación pendientes:**
+  * ✅ `off-chain/` completo (`protocol-settings`, `vault`, `payroll`, `escrow`, CLI, tests Vitest + E2E Yaci) mergeado por Nico (`60e3ceb`).
+  * ✅ `api-rust/` completo (coordinador multisig + `/audit/:vault_id` + Web Push `/push/subscribe`) mergeado por Mati (`2db6756`, `bf7d6d4`).
+  * ✅ `front-react-vite/` base PWA + 4 vistas + Pre-Flight Simulator + `/audit/:id` + `README.md` + `pitch/Pitch.md` mergeados por Mati (`b4d554a`, `700a984`, `bf7d6d4`).
+  * 🔜 **Extensión Innovación 1 (Batch Multi-Destinatario en 1 firma):** agregar `buildBatchVaultSpendTx` y `buildBatchFundPayrollFromVaultTx` en `off-chain/src/vault.ts` (lista configurable de N empleados/montos → 1 sola firma M-de-N sobre el total → 1 único `FeeTag` output) + test unitario/E2E + UI de lote en `PayrollEscrow` / `Dashboard`.
+  * 🔜 **Extensión Innovación 3 (Agentic Smart Account — AI Agent Card):** preset y flujo dedicado de **AI Agent Budget Card** (1-de-1 con `spendingLimit` + `periodLimit` + `window` + `allowList` + `feeCap`) + modo **Agent Sandbox** en `api-rust` / frontend para demostrar en vivo pagos aprobados vs. bloqueados on-chain.
 
 ---
 

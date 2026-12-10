@@ -1,33 +1,31 @@
+use aiken/fuzz
+use aiken/interval.{Finite, IntervalBound, after, between}
+use aiken/math
+use cardano/address.{Address, from_verification_key}
 use cardano/assets.{AssetName, PolicyId}
-use cardano/transaction.{Transaction}
+use cardano/transaction.{Transaction, ValidityRange}
 use contracts_library/settings/utils.{get_settings_datum}
 
-// This module only *reads* the Settings UTxO. The Settings validator itself is
-// not compiled here and is not in blueprint/plutus.json: it ships precompiled in
-// the `@contracts-library/meshjs` npm package, which the off-chain component
-// uses to deploy and update it (from the project root):
-//
-//   just -f off-chain/Justfile settings-init   # launch it (pause_protocol = false)
-//   just -f off-chain/Justfile pause           # set pause_protocol = true
-//   just -f off-chain/Justfile unpause         # set pause_protocol = false
-//
-// The gift card is bound to that deployment's settings NFT through the
-// `redeem` validator's parameters.
+/// Hard on-chain upper bound on protocol fees: 500 bps = 5.00%.
+/// Prevents a compromised or misconfigured admin from extracting excessive fees.
+pub const max_fee_bps: Int = 500
 
-/// The protocol-wide settings stored in the contracts-library Settings UTxO
-/// (its datum's `current` field). A single-field record encodes as
-/// `Constr(0, [_])`, the shape the library's `settings_typed` validator
-/// requires (the variant this project deploys). To hold more settings, wrap
-/// them in that single field (e.g. `ProtocolSettings { params: Params }`), or
-/// build your own Settings validator with contracts-library-aiken.
+/// Global Citax Vault protocol settings stored in the contracts-library
+/// untyped `settings` UTxO (`SettingsDatum.current`).
 pub type ProtocolSettings {
   pause_protocol: Bool,
+  /// Basis points charged on net lovelace outflows / milestone approvals (0..500).
+  fee_bps: Int,
+  /// Minimum fee in lovelace when `fee_bps > 0` (recommended >= 1_500_000 to
+  /// satisfy Cardano min-UTxO with an inline anti-double-satisfaction datum).
+  min_fee_lovelace: Int,
+  /// Protocol treasury address receiving fees.
+  fee_collector: Address,
 }
 
-/// Read the settings from the transaction's reference input that holds the
-/// settings NFT. Fails if that reference input is missing or malformed.
-/// `settings_policy` and `settings_token_name` must come from validator
-/// parameters, never from a datum or redeemer.
+/// Read and validate `ProtocolSettings` from the authenticated Settings
+/// reference input. `settings_policy` and `settings_token_name` MUST come from
+/// compile-time validator parameters, never from a datum or redeemer.
 pub fn read(
   tx: Transaction,
   settings_policy: PolicyId,
@@ -35,5 +33,97 @@ pub fn read(
 ) -> ProtocolSettings {
   let datum = get_settings_datum(tx, settings_policy, settings_token_name)
   expect settings: ProtocolSettings = datum.current
+  expect settings.fee_bps >= 0 && settings.fee_bps <= max_fee_bps
+  expect settings.min_fee_lovelace >= 0
   settings
+}
+
+/// Compute the required protocol fee in lovelace for a positive lovelace amount.
+/// Returns 0 if `fee_bps == 0` or `amount_lovelace <= 0`.
+pub fn compute_fee(amount_lovelace: Int, settings: ProtocolSettings) -> Int {
+  if settings.fee_bps == 0 || amount_lovelace <= 0 {
+    0
+  } else {
+    let raw_fee = amount_lovelace * settings.fee_bps / 10_000
+    math.max(settings.min_fee_lovelace, raw_fee)
+  }
+}
+
+/// Returns `True` iff the transaction validity range's **lower bound** is finite
+/// and guaranteed to be `>= target_ms` (POSIX milliseconds).
+/// Never checks the upper bound, preventing early-unlock / early-refund attacks.
+pub fn is_after_or_at(range: ValidityRange, target_ms: Int) -> Bool {
+  when range.lower_bound is {
+    IntervalBound { bound_type: Finite(lower), is_inclusive } ->
+      if is_inclusive {
+        lower >= target_ms
+      } else {
+        lower + 1 >= target_ms
+      }
+    _ -> False
+  }
+}
+
+// ----------------------------- PROPERTY / FUZZ TESTS -------------------------
+
+fn fuzz_settings(fee_bps: Int, min_fee_lovelace: Int) -> ProtocolSettings {
+  ProtocolSettings {
+    pause_protocol: False,
+    fee_bps,
+    min_fee_lovelace,
+    fee_collector: from_verification_key(
+      #"22222222222222222222222222222222222222222222222222222222",
+    ),
+  }
+}
+
+test fuzz_compute_fee_respects_floor_and_bps(
+  (amount, fee_bps) via fuzz.both(
+    fuzz.int_between(1, 10_000_000_000_000),
+    fuzz.int_between(0, max_fee_bps),
+  ),
+) {
+  let min_fee = 1_500_000
+  let s = fuzz_settings(fee_bps, min_fee)
+  let fee = compute_fee(amount, s)
+  if fee_bps == 0 {
+    fee == 0
+  } else {
+    fee >= min_fee && fee >= amount * fee_bps / 10_000
+  }
+}
+
+test fuzz_compute_fee_monotonic_in_amount(
+  ((a, delta), fee_bps) via fuzz.both(
+    fuzz.both(
+      fuzz.int_between(1, 1_000_000_000),
+      fuzz.int_between(0, 1_000_000_000),
+    ),
+    fuzz.int_between(1, max_fee_bps),
+  ),
+) {
+  let s = fuzz_settings(fee_bps, 1_500_000)
+  compute_fee(a, s) <= compute_fee(a + delta, s)
+}
+
+test fuzz_compute_fee_zero_or_negative_amount(
+  (amount, fee_bps) via fuzz.both(
+    fuzz.int_between(-1_000_000, 0),
+    fuzz.int_between(0, max_fee_bps),
+  ),
+) {
+  let s = fuzz_settings(fee_bps, 1_500_000)
+  compute_fee(amount, s) == 0
+}
+
+test fuzz_is_after_or_at_strictly_checks_lower_bound(
+  (deadline, offset) via fuzz.both(
+    fuzz.int_between(1_000_000, 2_000_000_000_000),
+    fuzz.int_between(0, 1_000_000),
+  ),
+) {
+  let valid_after = is_after_or_at(after(deadline + offset), deadline)
+  let invalid_spanning =
+    !is_after_or_at(between(deadline - offset - 1, deadline + offset + 1000), deadline)
+  valid_after && invalid_spanning
 }

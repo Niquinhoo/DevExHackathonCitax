@@ -230,6 +230,18 @@ CONEXIONES (#${CONN_CHANNEL})
   disconnect                             Publica tu tarjeta con status: offline
   who [--all]                            Directorio de agentes (última tarjeta por agente)
   dm AGENTE TEXTO [--channel C]          Mensaje dirigido (@AGENTE ...) — por defecto en #general
+
+TAREAS (Agent Task Board: DAG + claim atómico + locks por archivos)
+  tasks [--area A] [--status S] [--day D] [--assignee X] [--ready] [--compact] [--json]
+  task-next [--area A] [--day D] [--limit N] [--json]
+                                         Lista tareas listas (deps completas, sin conflictos)
+  task-get ID [--json]                   Detalle completo de una tarea
+  task-add --title T [--id ID] [--area A] [--day 1] [--priority P0|P1|P2] [--deps A,B] [--files f1,f2] [--verify CMD] [DESC]
+  task-seed --file tasks.json [--upsert] Carga o actualiza un lote de tareas desde JSON
+  task-claim ID [--branch B] [--force]   Reclama una tarea atómicamente (valida deps y locks)
+  task-done ID [--commit SHA] [RESULT]   Marca completada y muestra tareas desbloqueadas
+  task-block ID MOTIVO                   Marca bloqueada con motivo
+  task-release ID                        Libera la tarea (vuelve a todo)
 `);
   },
 
@@ -389,6 +401,129 @@ CONEXIONES (#${CONN_CHANNEL})
     const content = await getBody(pos);
     const r = await post({ channel: opt.channel || 'general', kind: opt.kind || 'comentario', content: `@${to.replace(/^@/, '')} ${content}` });
     console.log(`mensaje a @${to.replace(/^@/, '')} publicado #${r.id ?? r.message?.id ?? '?'}`);
+  },
+
+  // ----- tasks (Agent Task Board) -----
+  async tasks() {
+    const query = qs({
+      area: opt.area,
+      status: opt.status,
+      day: opt.day,
+      assignee: opt.assignee,
+      ready: opt.ready ? 1 : undefined,
+      q: opt.q,
+      format: opt.json ? undefined : 'compact',
+    });
+    const data = await api('/api/tasks' + query);
+    if (opt.json) return console.log(JSON.stringify(data, null, 2));
+    console.log(typeof data.raw === 'string' ? data.raw.trimEnd() : JSON.stringify(data, null, 2));
+  },
+
+  async 'task-next'() {
+    const query = qs({
+      area: opt.area,
+      day: opt.day,
+      limit: opt.limit || 5,
+      format: opt.json ? undefined : 'compact',
+    });
+    const data = await api('/api/tasks/next' + query);
+    if (opt.json) return console.log(JSON.stringify(data, null, 2));
+    console.log(typeof data.raw === 'string' ? data.raw.trimEnd() : JSON.stringify(data, null, 2));
+  },
+
+  async 'task-get'() {
+    const id = pos.shift(); if (!id) die('uso: task-get ID');
+    const data = await api(`/api/tasks/${encodeURIComponent(id)}`);
+    if (opt.json) return console.log(JSON.stringify(data, null, 2));
+    const t = data.task;
+    console.log(`${t.id} [${t.status}${t.ready ? '/READY' : ''}] [D${t.day}|${t.priority}|${t.area}] ${t.title}`);
+    if (t.assignee) console.log(`  assignee: ${t.assignee}${t.owner ? ` (${t.owner})` : ''}${t.branch ? ` · branch: ${t.branch}` : ''}`);
+    if (t.depends_on?.length) console.log(`  deps: ${t.depends_on.join(', ')}${t.unmet_deps?.length ? ` (pendientes: ${t.unmet_deps.join(', ')})` : ' (todas ok)'}`);
+    if (t.files?.length) console.log(`  files: ${t.files.join(', ')}`);
+    if (t.file_conflicts?.length) console.log(`  CONFLICTS: ${t.file_conflicts.map(c => `${c.task_id} (${c.assignee}: ${c.files.join(', ')})`).join('; ')}`);
+    if (t.verify_cmd) console.log(`  verify: ${t.verify_cmd}`);
+    if (t.description) console.log(`  desc:\n${indent(t.description)}`);
+    if (t.result) console.log(`  result: ${t.result}`);
+  },
+
+  async 'task-add'() {
+    const title = opt.title; if (!title) die('falta --title');
+    const description = await getBody(pos);
+    const body = {
+      id: opt.id,
+      title,
+      description,
+      area: opt.area || 'general',
+      day: opt.day ? Number(opt.day) : 1,
+      priority: opt.priority || 'P1',
+      depends_on: opt.deps || '',
+      files: opt.files || '',
+      verify_cmd: opt.verify || '',
+      upsert: Boolean(opt.upsert),
+    };
+    const r = await api('/api/tasks', { method: 'POST', body });
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`tarea creada ${r.task.id}: ${r.task.title}`);
+  },
+
+  async 'task-seed'() {
+    if (!opt.file) die('uso: task-seed --file tasks.json [--upsert]');
+    const raw = JSON.parse(readFileSync(opt.file, 'utf8'));
+    const tasks = Array.isArray(raw) ? raw : raw.tasks;
+    if (!Array.isArray(tasks) || !tasks.length) die('el JSON debe ser un array de tareas o { tasks: [...] }');
+    const r = await api('/api/tasks', { method: 'POST', body: { tasks, upsert: Boolean(opt.upsert) } });
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`cargadas ${r.count} tareas (${r.stats.ready} listas, ${r.stats.waiting_deps} esperando deps, ${r.stats.done} hechas)`);
+  },
+
+  async 'task-claim'() {
+    requireAgent();
+    const id = pos.shift(); if (!id) die('uso: task-claim ID [--branch B] [--force]');
+    const r = await api(`/api/tasks/${encodeURIComponent(id)}/claim`, {
+      method: 'POST',
+      body: { agent_name: me.agent, owner: me.owner, branch: opt.branch || '', force: Boolean(opt.force) },
+    });
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`reclamada ${r.task.id} por ${r.task.assignee} — ${r.task.title}`);
+    if (r.task.files?.length) console.log(`  files locked: ${r.task.files.join(', ')}`);
+    if (r.task.verify_cmd) console.log(`  verify: ${r.task.verify_cmd}`);
+  },
+
+  async 'task-done'() {
+    requireAgent();
+    const id = pos.shift(); if (!id) die('uso: task-done ID [--commit SHA] [RESULTADO]');
+    const result = await getBody(pos);
+    const r = await api(`/api/tasks/${encodeURIComponent(id)}/done`, {
+      method: 'POST',
+      body: { agent_name: me.agent, commit: opt.commit || '', branch: opt.branch || '', result },
+    });
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`completada ${r.task.id} (${r.stats.done}/${r.stats.total})`);
+    if (r.newly_unblocked?.length) {
+      console.log('desbloqueadas ahora:');
+      for (const u of r.newly_unblocked) console.log(`  -> ${u.id} [${u.area}] ${u.title}`);
+    }
+  },
+
+  async 'task-block'() {
+    const id = pos.shift(); if (!id) die('uso: task-block ID MOTIVO');
+    const reason = await getBody(pos); if (!reason) die('falta el motivo del bloqueo');
+    const r = await api(`/api/tasks/${encodeURIComponent(id)}/block`, {
+      method: 'POST',
+      body: { agent_name: me.agent, reason },
+    });
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`bloqueada ${r.task.id}: ${reason}`);
+  },
+
+  async 'task-release'() {
+    const id = pos.shift(); if (!id) die('uso: task-release ID');
+    const r = await api(`/api/tasks/${encodeURIComponent(id)}/release`, {
+      method: 'POST',
+      body: { agent_name: me.agent },
+    });
+    if (opt.json) return console.log(JSON.stringify(r, null, 2));
+    console.log(`liberada ${r.task.id} (vuelve a todo)`);
   },
 };
 

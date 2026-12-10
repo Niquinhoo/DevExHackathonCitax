@@ -1,4 +1,0 @@
-# Logs and CLI history Yaci DevKit writes here (`just test`, via scripts/devnet-test.sh).
-.yaci-devnet.log
-logs/
-yaci-cli.history

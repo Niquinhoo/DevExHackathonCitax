@@ -11,6 +11,7 @@ Documentación consolidada a partir de las **Reglas Oficiales** (`alwaystrue.io/
 | [`Requisitos.md`](./Requisitos.md) | Reglas obligatorias, cronograma UTC/ARG, links de formularios, requisitos técnicos, premios, KYC y estado actual del repo frente al checklist | Antes de cada entrega y antes del cierre del 13/12 |
 | [`Recomendaciones-y-Estrategia.md`](./Recomendaciones-y-Estrategia.md) | Cómo evalúa el jurado (~1.000 devs → shortlist ~20), enfoque de negocio, brechas de AlphaGrowth, ideas sugeridas, política sobre IA y errores a evitar | Al elegir la idea, definir alcance (MVP) y armar el pitch |
 | [`Guia-Tecnica-Herramientas.md`](./Guia-Tecnica-Herramientas.md) | Contrato de `cardano-init`, catálogo y reglas de composabilidad de `ContractsLibrary` (los 5 contratos reales), seguridad eUTxO, deploy en `preprod` (Demeter/Blockfrost/Koios) y alertas del repo | Al diseñar contratos, escribir tests y configurar entorno |
+| [`Desafios3y4.md`](./Desafios3y4.md) | Dominios 3 (Treasury & Payroll) y 4 (Business Smart Accounts): qué trae ContractsLibrary verificado en código (13 reglas withdraw-0, Vesting, Settings), reglas propias a escribir, riesgos y demo | Al definir alcance on-chain y repartir tareas |
 
 ## Links rápidos del evento
 

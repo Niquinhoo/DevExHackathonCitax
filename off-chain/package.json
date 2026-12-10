@@ -1,7 +1,7 @@
 {
   "name": "devexhackathoncitax-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for devexhackathoncitax — importable as a library",
+  "description": "Off-chain Citax Vault bindings (ProtocolSettings, Smart Wallet vaults, payroll, milestone escrow) for devexhackathoncitax — importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

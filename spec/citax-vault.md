@@ -204,7 +204,7 @@ Expect `Some(datum) = datum_opt`, `datum.amount_lovelace > 0`, and find `own_inp
 - **Validity range:** `[validFrom, validUntil]` (finite upper bound required when stateful rules like `spending_window` / `lovelace_spending_period_limit` are active; 30-min window for multisig coordination).
 - **Outputs:**
   1. Payout to recipient (`payoutAddress`, `payoutAmount`).
-  2. Protocol fee output to `settings.fee_collector` with `InlineDatum(FeeTag)` (when `fee_bps > 0`).
+  2. Protocol fee output to `settings.fee_collector` with `InlineDatum(FeeTag)` (when `fee_bps > 0`). The off-chain builders pay it from the vault itself, so it is part of the net outflow: they pick the least `fee` with `fee >= compute_fee(payout + fee)` (`vaultFeeFor` in `off-chain/src/vault.ts`).
   3. Vault continuation UTxO keeping the Wallet NFT and updated stateful `WalletDatum`.
 
 ### 5.5 Atomic Fund Payroll (`Smart Wallet` → `Linear Vesting`)

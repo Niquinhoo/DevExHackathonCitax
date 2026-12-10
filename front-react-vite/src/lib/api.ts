@@ -55,6 +55,15 @@ export interface CreateVaultPayload {
   tx_hash?: string;
 }
 
+export type BatchRecipientKind = "direct" | "payroll" | "escrow";
+
+export interface BatchRecipient {
+  address: string;
+  alias?: string;
+  amount_lovelace: number;
+  kind: BatchRecipientKind;
+}
+
 export interface Proposal {
   id: string;
   vault_id: string;
@@ -63,6 +72,7 @@ export interface Proposal {
   recipient: string;
   amount_lovelace: number;
   fee_lovelace: number;
+  recipients?: BatchRecipient[];
   tx_cbor: string;
   tx_hash?: string | null;
   threshold: number;
@@ -80,6 +90,7 @@ export interface CreateProposalPayload {
   recipient: string;
   amount_lovelace: number;
   fee_lovelace?: number;
+  recipients?: BatchRecipient[];
   tx_cbor: string;
   signer_key_hash?: string;
   created_by?: string;
@@ -167,6 +178,30 @@ export interface AuditResponse {
   escrows: MilestoneEscrow[];
 }
 
+export interface AgentSimulatePayload {
+  recipient: string;
+  amount_lovelace: number;
+  estimated_network_fee_lovelace?: number;
+  simulated_spent_in_period_lovelace?: number;
+  simulated_last_spend_at_ms?: number;
+}
+
+export interface PolicyCheckResult {
+  rule: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface AgentSimulateResponse {
+  vault_id: string;
+  allowed: boolean;
+  summary: string;
+  requested_lovelace: number;
+  protocol_fee_lovelace: number;
+  total_outflow_lovelace: number;
+  checks: PolicyCheckResult[];
+}
+
 export interface ApiHealth {
   status: string;
   network: string;
@@ -248,4 +283,10 @@ export const apiClient = {
 
   getVaultAudit: (vaultId: string) =>
     request<AuditResponse>(`/audit/${encodeURIComponent(vaultId)}`),
+
+  simulateAgentSpend: (vaultId: string, payload: AgentSimulatePayload) =>
+    request<AgentSimulateResponse>(`/vaults/${encodeURIComponent(vaultId)}/agent-simulate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

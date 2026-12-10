@@ -17,6 +17,7 @@ import {
 import {
   errorMessage,
   getVaultDeployment,
+  liveBatchFundPayroll,
   liveBlocker,
   liveClaimPayroll,
   liveFundEscrow,
@@ -55,11 +56,21 @@ export function PayrollEscrow({
   // Live only for vaults deployed from this browser: their streams and escrows exist on chain.
   const liveSession = walletSession && deployment && !liveBlocker(walletSession) ? walletSession : null;
   const mode = liveMode(walletSession, vault.id);
-  const [subTab, setSubTab] = useState<"payroll" | "escrow">("payroll");
+  const [subTab, setSubTab] = useState<"payroll" | "batch" | "escrow">("payroll");
   const [showCreateSheet, setShowCreateSheet] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Batch Multi-Recipient Payroll (N employees, 1 signature round)
+  const [batchDays, setBatchDays] = useState("30");
+  const [batchRows, setBatchRows] = useState<
+    Array<{ id: string; alias: string; address: string; ada: string }>
+  >([
+    { id: "b1", alias: "Alice · Aiken", address: "addr_test1qzalicepayroll001122334455667788", ada: "400" },
+    { id: "b2", alias: "Bob · Backend", address: "addr_test1qzbobpayroll998877665544332211", ada: "350" },
+    { id: "b3", alias: "Carol · Frontend", address: "addr_test1qzcarolpayroll1122334455667788", ada: "300" },
+  ]);
 
   // New Payroll
   const [empAlias, setEmpAlias] = useState("Carol · Frontend");
@@ -211,6 +222,107 @@ export function PayrollEscrow({
     }
   }
 
+  const batchTotalLovelace = batchRows.reduce(
+    (sum, r) => sum + Math.max(0, Math.round((Number(r.ada) || 0) * 1_000_000)),
+    0,
+  );
+  const batchFeeLovelace =
+    batchTotalLovelace > 0
+      ? Number(computeProtocolFee(BigInt(batchTotalLovelace), vault.rules.protocol_fee_bps ?? 50))
+      : 0;
+
+  async function handleBatchPayroll(e: React.FormEvent) {
+    e.preventDefault();
+    setNotice(null);
+    const valid = batchRows
+      .map((r) => ({
+        alias: r.alias.trim() || "Colaborador",
+        address: r.address.trim(),
+        lovelace: Math.round((Number(r.ada) || 0) * 1_000_000),
+      }))
+      .filter((r) => r.address.length > 0 && r.lovelace > 0);
+    if (valid.length === 0) {
+      setNotice({ ok: false, msg: "Agregá al menos 1 destinatario con dirección y monto > 0." });
+      return;
+    }
+    if (valid.length > 25) {
+      setNotice({ ok: false, msg: "Máximo 25 destinatarios por transacción atómica." });
+      return;
+    }
+
+    const days = Math.max(1, Number(batchDays) || 30);
+    const start = Date.now();
+    const end = start + days * 24 * 60 * 60 * 1000;
+    const recovery = end + 30 * 24 * 60 * 60 * 1000;
+    const totalLovelace = valid.reduce((s, r) => s + r.lovelace, 0);
+
+    setBusyId("batch-payroll");
+    try {
+      const live =
+        liveSession && deployment
+          ? await liveBatchFundPayroll(
+              liveSession,
+              deployment,
+              valid.map((r) => ({
+                beneficiaryAddress: r.address,
+                lovelace: BigInt(r.lovelace),
+                startTime: start,
+                endTime: end,
+                recoveryTime: recovery,
+              })),
+            )
+          : null;
+
+      const feeLov = live ? Number(live.fee) : batchFeeLovelace;
+      const demoCbor = `84a400${Date.now().toString(16)}`;
+      await onCreateProposal(vault.id, {
+        kind: "payroll",
+        description: `Nómina batch · ${valid.length} empleados (${days} días, 1 sola firma)`,
+        recipient: `batch:${valid.length}`,
+        amount_lovelace: totalLovelace,
+        fee_lovelace: feeLov,
+        recipients: valid.map((r) => ({
+          address: r.address,
+          alias: r.alias,
+          amount_lovelace: r.lovelace,
+          kind: "payroll",
+        })),
+        tx_cbor: live?.txCbor ?? demoCbor,
+        signer_key_hash: liveSession?.paymentKeyHash ?? vault.members[0]?.key_hash,
+        created_by: liveSession?.name ?? vault.members[0]?.alias ?? "Admin",
+      });
+
+      const txHash = live?.txHash ?? `${Date.now().toString(16).padStart(64, "e").slice(0, 64)}`;
+      for (let i = 0; i < valid.length; i++) {
+        const r = valid[i]!;
+        await onCreateStream({
+          vault_id: vault.id,
+          beneficiary_alias: r.alias,
+          beneficiary_address: r.address,
+          beneficiary_key_hash: live
+            ? paymentKeyHash(r.address)
+            : `${(i + 1).toString(16).padStart(56, "a")}`,
+          locker_key_hash: walletSession?.paymentKeyHash ?? vault.admin_key_hash,
+          total_lovelace: r.lovelace,
+          start_time_ms: start,
+          end_time_ms: end,
+          recovery_time_ms: recovery,
+          tx_hash: txHash,
+          output_index: i,
+        });
+      }
+
+      setNotice({
+        ok: true,
+        msg: `Lote atómico de ${valid.length} empleados (${formatAdaCompact(totalLovelace)}) propuesto en 1 sola firma. Revisalo en Firmas.`,
+      });
+    } catch (err) {
+      setNotice({ ok: false, msg: errorMessage(err) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="stack-md">
       <div className="view-header">
@@ -219,14 +331,16 @@ export function PayrollEscrow({
           <span className="field-hint">{vault.name}</span>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => setShowCreateSheet(true)}
-        >
-          <IconPlus size={14} />
-          {subTab === "payroll" ? "Nueva nómina" : "Nuevo hito"}
-        </button>
+        {subTab !== "batch" && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowCreateSheet(true)}
+          >
+            <IconPlus size={14} />
+            {subTab === "payroll" ? "Nueva nómina" : "Nuevo hito"}
+          </button>
+        )}
       </div>
 
       <div className="row-wrap" style={{ gap: 6 }}>
@@ -239,6 +353,13 @@ export function PayrollEscrow({
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${subTab === "batch" ? "btn-ink" : ""}`}
+          onClick={() => setSubTab("batch")}
+        >
+          Lote (1 firma)
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${subTab === "escrow" ? "btn-ink" : ""}`}
           onClick={() => setSubTab("escrow")}
         >
@@ -248,7 +369,138 @@ export function PayrollEscrow({
 
       {notice && <div className={`note-box ${notice.ok ? "ok" : "danger"}`}>{notice.msg}</div>}
 
-      {subTab === "payroll" ? (
+      {subTab === "batch" ? (
+        <form className="card stack-md" onSubmit={(e) => void handleBatchPayroll(e)}>
+          <div className="row-between">
+            <div>
+              <strong style={{ display: "block", fontSize: 15 }}>
+                Nómina Batch Atómica (eUTxO)
+              </strong>
+              <span className="field-hint">
+                Configurá hasta 25 empleados y aprobá el total con 1 sola ronda de firmas {vault.threshold}-de-{vault.members.length}.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={batchRows.length >= 25}
+              onClick={() =>
+                setBatchRows((prev) => [
+                  ...prev,
+                  {
+                    id: `b-${Date.now()}`,
+                    alias: `Empleado ${prev.length + 1}`,
+                    address: "",
+                    ada: "100",
+                  },
+                ])
+              }
+            >
+              <IconPlus size={13} /> Agregar
+            </button>
+          </div>
+
+          <div className="stack-sm">
+            {batchRows.map((row, idx) => (
+              <div
+                key={row.id}
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: 12,
+                  background: "var(--surface-soft, #f3f7fc)",
+                  display: "grid",
+                  gap: 8,
+                }}
+              >
+                <div className="row-between" style={{ gap: 8 }}>
+                  <input
+                    className="input"
+                    style={{ flex: 1 }}
+                    placeholder={`Alias #${idx + 1}`}
+                    value={row.alias}
+                    onChange={(e) =>
+                      setBatchRows((prev) =>
+                        prev.map((r) => (r.id === row.id ? { ...r, alias: e.target.value } : r)),
+                      )
+                    }
+                  />
+                  <input
+                    type="number"
+                    min={2}
+                    step="any"
+                    className="input tabular"
+                    style={{ width: 110 }}
+                    placeholder="ADA"
+                    value={row.ada}
+                    onChange={(e) =>
+                      setBatchRows((prev) =>
+                        prev.map((r) => (r.id === row.id ? { ...r, ada: e.target.value } : r)),
+                      )
+                    }
+                    required
+                  />
+                  {batchRows.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon-circle-btn"
+                      aria-label="Quitar destinatario"
+                      onClick={() => setBatchRows((prev) => prev.filter((r) => r.id !== row.id))}
+                    >
+                      <IconX size={13} />
+                    </button>
+                  )}
+                </div>
+                <input
+                  className="input mono"
+                  style={{ fontSize: 11.5 }}
+                  placeholder="addr_test1..."
+                  value={row.address}
+                  onChange={(e) =>
+                    setBatchRows((prev) =>
+                      prev.map((r) => (r.id === row.id ? { ...r, address: e.target.value } : r)),
+                    )
+                  }
+                  required
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="batchDays">Duración vesting (días)</label>
+              <input
+                id="batchDays"
+                type="number"
+                min={1}
+                className="input tabular"
+                value={batchDays}
+                onChange={(e) => setBatchDays(e.target.value)}
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Resumen del lote</label>
+              <div className="note-box ok" style={{ margin: 0, padding: "8px 10px", fontSize: 12.5 }}>
+                <strong>{batchRows.length} empleados</strong> · Total{" "}
+                <strong>{formatAdaCompact(batchTotalLovelace)}</strong> · 1 solo fee{" "}
+                <strong>{formatAdaCompact(batchFeeLovelace)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busyId === "batch-payroll" || batchTotalLovelace <= 0}
+          >
+            {busyId === "batch-payroll"
+              ? "Armando transacción atómica…"
+              : `Proponer lote (${batchRows.length} pagos en 1 firma)`}
+          </button>
+        </form>
+      ) : subTab === "payroll" ? (
         <div className="stack-sm">
           {vaultStreams.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: 32 }}>

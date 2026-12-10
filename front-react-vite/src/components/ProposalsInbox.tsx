@@ -178,6 +178,34 @@ export function ProposalsInbox({
                   </span>
                 </div>
 
+                {p.recipients && p.recipients.length > 0 && (
+                  <div
+                    style={{
+                      padding: "8px 10px",
+                      borderRadius: 10,
+                      background: "var(--surface-soft, #f3f7fc)",
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <strong style={{ display: "block", marginBottom: 4 }}>
+                      Desglose atómico · {p.recipients.length} destinatarios (1 sola firma)
+                    </strong>
+                    <div className="stack-xs" style={{ display: "grid", gap: 4 }}>
+                      {p.recipients.map((r, idx) => (
+                        <div key={`${p.id}-r-${idx}`} className="row-between">
+                          <span>
+                            {r.alias || `Destinatario #${idx + 1}`}{" "}
+                            <code className="mono" style={{ fontSize: 11 }}>
+                              {shortHash(r.address, 8, 6)}
+                            </code>
+                          </span>
+                          <strong className="tabular">{formatAdaCompact(r.amount_lovelace)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="stack-xs">
                   <div className="row-between" style={{ fontSize: 12 }}>
                     <span className="field-hint">

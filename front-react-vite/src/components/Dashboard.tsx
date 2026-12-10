@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { cardanoscanAddressUrl, missingConfig } from "../config";
-import type {
-  CreateProposalPayload,
-  MilestoneEscrow,
-  PayrollStream,
-  Proposal,
-  Vault,
+import {
+  apiClient,
+  type AgentSimulateResponse,
+  type CreateProposalPayload,
+  type MilestoneEscrow,
+  type PayrollStream,
+  type Proposal,
+  type Vault,
 } from "../lib/api";
 import { computeVestedPreview, formatAdaCompact, shortHash, statusLabel } from "../lib/citaxProtocol";
 import { fetchAddressBalanceLovelace } from "../lib/provider";
@@ -66,6 +68,14 @@ export function Dashboard({
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [showSendSheet, setShowSendSheet] = useState(false);
   const [showDepositSheet, setShowDepositSheet] = useState(false);
+  const [showAgentSheet, setShowAgentSheet] = useState(false);
+  const [agentAddr, setAgentAddr] = useState(
+    () => vault.rules.allow_list?.[0] ?? "addr_test1approved_vendor_api_001",
+  );
+  const [agentAda, setAgentAda] = useState("10");
+  const [agentCooldownTest, setAgentCooldownTest] = useState(false);
+  const [agentSimBusy, setAgentSimBusy] = useState(false);
+  const [agentSimResult, setAgentSimResult] = useState<AgentSimulateResponse | null>(null);
   const [depositAda, setDepositAda] = useState("250");
   const [depositNote, setDepositNote] = useState("");
   const [depositing, setDepositing] = useState(false);
@@ -145,6 +155,74 @@ export function Dashboard({
       setDepositNote(`No se pudo depositar: ${errorMessage(err)}`);
     } finally {
       setDepositing(false);
+    }
+  }
+
+  async function runAgentSimulation(recipient: string, ada: number, triggerCooldown = false) {
+    const amountLovelace = Math.max(1, Math.round(ada * 1_000_000));
+    setAgentSimBusy(true);
+    try {
+      const res = await apiClient.simulateAgentSpend(vault.id, {
+        recipient: recipient.trim(),
+        amount_lovelace: amountLovelace,
+        simulated_last_spend_at_ms: triggerCooldown ? Date.now() - 5_000 : undefined,
+      });
+      setAgentSimResult(res);
+    } catch {
+      // Offline fallback mirroring api-rust guardrails so the sandbox works even without api-rust
+      const bps = vault.rules.protocol_fee_bps ?? 50;
+      const fee = bps === 0 ? 0 : Math.max(1_500_000, Math.ceil((amountLovelace * bps) / (10_000 - bps)));
+      const outflow = amountLovelace + fee;
+      const checks = [];
+      if (vault.rules.per_tx_limit_lovelace) {
+        const ok = outflow < vault.rules.per_tx_limit_lovelace;
+        checks.push({
+          rule: "lovelace_spending_limit",
+          passed: ok,
+          detail: ok
+            ? `Outflow ${outflow} < tope ${vault.rules.per_tx_limit_lovelace} lovelace`
+            : `Bloqueado on-chain: outflow ${outflow} >= tope ${vault.rules.per_tx_limit_lovelace} lovelace`,
+        });
+      }
+      if (vault.rules.cooldown_ms) {
+        const ok = !triggerCooldown;
+        checks.push({
+          rule: "spending_window",
+          passed: ok,
+          detail: ok
+            ? `Cooldown de ${vault.rules.cooldown_ms} ms cumplido`
+            : `Bloqueado on-chain: ventana anti-loop (${vault.rules.cooldown_ms} ms) activa`,
+        });
+      }
+      if (vault.rules.allow_list && vault.rules.allow_list.length > 0) {
+        const ok = vault.rules.allow_list.includes(recipient.trim());
+        checks.push({
+          rule: "full_recipient_allow_list",
+          passed: ok,
+          detail: ok
+            ? "Proveedor aprobado en allowlist"
+            : "Bloqueado on-chain: destinatario fuera de allowlist",
+        });
+      }
+      checks.push({
+        rule: "protocol_fee_guard",
+        passed: bps <= 500,
+        detail: `Fee ${bps} bps -> ${fee} lovelace con FeeTag`,
+      });
+      const allowed = checks.every((c) => c.passed);
+      setAgentSimResult({
+        vault_id: vault.id,
+        allowed,
+        summary: allowed
+          ? `Pago de agente IA APROBADO por ${checks.length} guardrails on-chain.`
+          : `Pago de agente IA BLOQUEADO on-chain por: ${checks.filter((c) => !c.passed).map((c) => c.rule).join(", ")}`,
+        requested_lovelace: amountLovelace,
+        protocol_fee_lovelace: fee,
+        total_outflow_lovelace: outflow,
+        checks,
+      });
+    } finally {
+      setAgentSimBusy(false);
     }
   }
 
@@ -256,6 +334,17 @@ export function Dashboard({
         <button type="button" className="quick-btn" onClick={onOpenInbox}>
           <span className="quick-icon"><IconPullRequest size={16} /></span>
           <span className="quick-label">Firmas</span>
+        </button>
+        <button
+          type="button"
+          className="quick-btn"
+          onClick={() => {
+            setAgentSimResult(null);
+            setShowAgentSheet(true);
+          }}
+        >
+          <span className="quick-icon"><IconShield size={16} /></span>
+          <span className="quick-label">Agente IA</span>
         </button>
       </div>
 
@@ -534,6 +623,137 @@ export function Dashboard({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* AI AGENT SANDBOX SHEET */}
+      {showAgentSheet && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Simulador de Agente IA"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAgentSheet(false);
+          }}
+        >
+          <div className="sheet-card stack-sm">
+            <div className="row-between">
+              <div>
+                <h2>AI Agent Card · Sandbox</h2>
+                <span className="field-hint">
+                  Probá los guardrails on-chain de {vault.name} frente a pagos autónomos o ataques.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="icon-circle-btn"
+                onClick={() => setShowAgentSheet(false)}
+                aria-label="Cerrar"
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            <div className="row-wrap" style={{ gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={agentSimBusy}
+                onClick={() => {
+                  const safeAddr = vault.rules.allow_list?.[0] ?? "addr_test1approved_vendor_api_001";
+                  setAgentAddr(safeAddr);
+                  setAgentAda("10");
+                  setAgentCooldownTest(false);
+                  void runAgentSimulation(safeAddr, 10, false);
+                }}
+              >
+                Simular pago válido (10 ADA)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={agentSimBusy}
+                onClick={() => {
+                  const badAddr = "addr_test1attacker_prompt_injection_999";
+                  setAgentAddr(badAddr);
+                  setAgentAda("800");
+                  setAgentCooldownTest(true);
+                  void runAgentSimulation(badAddr, 800, true);
+                }}
+              >
+                Simular ataque / loop (800 ADA)
+              </button>
+            </div>
+
+            <div className="grid-2">
+              <div className="field">
+                <label htmlFor="agAddr">Proveedor destino</label>
+                <input
+                  id="agAddr"
+                  className="input mono"
+                  style={{ fontSize: 11.5 }}
+                  value={agentAddr}
+                  onChange={(e) => setAgentAddr(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="agAda">Monto (ADA)</label>
+                <input
+                  id="agAda"
+                  type="number"
+                  min={1}
+                  step="any"
+                  className="input tabular"
+                  value={agentAda}
+                  onChange={(e) => setAgentAda(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-ink"
+              disabled={agentSimBusy}
+              onClick={() => void runAgentSimulation(agentAddr, Number(agentAda) || 1, agentCooldownTest)}
+            >
+              {agentSimBusy ? "Evaluando reglas…" : "Evaluar contra guardrails on-chain"}
+            </button>
+
+            {agentSimResult && (
+              <div className="stack-sm">
+                <div className={`note-box ${agentSimResult.allowed ? "ok" : "danger"}`}>
+                  <strong>{agentSimResult.summary}</strong>
+                  <div style={{ fontSize: 12, marginTop: 4 }}>
+                    Outflow total: {formatAdaCompact(agentSimResult.total_outflow_lovelace)} (fee:{" "}
+                    {formatAdaCompact(agentSimResult.protocol_fee_lovelace)})
+                  </div>
+                </div>
+                <div className="stack-xs" style={{ display: "grid", gap: 6 }}>
+                  {agentSimResult.checks.map((c) => (
+                    <div
+                      key={c.rule}
+                      className="row-between"
+                      style={{
+                        padding: "6px 10px",
+                        borderRadius: 10,
+                        background: "var(--surface-soft, #f3f7fc)",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <div>
+                        <strong className="mono" style={{ fontSize: 11.5 }}>{c.rule}</strong>
+                        <div className="field-hint">{c.detail}</div>
+                      </div>
+                      <span className={`pill ${c.passed ? "ok" : "danger"}`}>
+                        {c.passed ? "OK" : "BLOQUEADO"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

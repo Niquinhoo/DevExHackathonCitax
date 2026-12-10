@@ -1,4 +1,6 @@
-use crate::models::{MilestoneEscrow, PayrollStream, Proposal, ProposalStatus, Vault};
+use crate::models::{
+    MilestoneEscrow, PayrollStream, Proposal, ProposalStatus, PushSubscription, Vault,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,6 +18,8 @@ pub struct StoreData {
     pub streams: Vec<PayrollStream>,
     #[serde(default)]
     pub escrows: Vec<MilestoneEscrow>,
+    #[serde(default)]
+    pub push_subscriptions: Vec<PushSubscription>,
 }
 
 pub struct AppState {

@@ -9,10 +9,11 @@ use axum::{
     Json, Router,
 };
 use models::{
-    AuditResponse, AuditSummary, CreateEscrowRequest, CreateProposalRequest, CreateStreamRequest,
-    CreateVaultRequest, EscrowStatus, MilestoneEscrow, PayrollStream, Proposal, ProposalStatus,
-    SignProposalRequest, StreamStatus, SubmitProposalRequest, UpdateEscrowRequest,
-    UpdateStreamRequest, Vault,
+    AuditResponse, AuditSummary, CreateEscrowRequest, CreateProposalRequest,
+    CreatePushSubscriptionRequest, CreateStreamRequest, CreateVaultRequest,
+    DeletePushSubscriptionRequest, EscrowStatus, MilestoneEscrow, PayrollStream, Proposal,
+    ProposalStatus, PushSubscription, SignProposalRequest, StreamStatus, SubmitProposalRequest,
+    UpdateEscrowRequest, UpdateStreamRequest, Vault,
 };
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -77,6 +78,7 @@ struct Health {
     proposals_count: usize,
     streams_count: usize,
     escrows_count: usize,
+    push_subscriptions_count: usize,
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Result<Json<Health>, ApiError> {
@@ -91,6 +93,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Result<Json<Health>, ApiE
         proposals_count: data.proposals.len(),
         streams_count: data.streams.len(),
         escrows_count: data.escrows.len(),
+        push_subscriptions_count: data.push_subscriptions.len(),
     }))
 }
 
@@ -727,6 +730,91 @@ async fn audit_vault(
     }))
 }
 
+// --- PWA Web Push Subscriptions ---
+
+async fn list_push_subscriptions(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<VaultFilterQuery>,
+) -> Result<Json<Vec<PushSubscription>>, ApiError> {
+    let data = state
+        .data
+        .read()
+        .map_err(|_| ApiError::internal("state lock poisoned"))?;
+    let list: Vec<PushSubscription> = data
+        .push_subscriptions
+        .iter()
+        .filter(|s| {
+            query
+                .vault_id
+                .as_ref()
+                .map(|vid| &s.vault_id == vid)
+                .unwrap_or(true)
+        })
+        .cloned()
+        .collect();
+    Ok(Json(list))
+}
+
+async fn subscribe_push(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<CreatePushSubscriptionRequest>,
+) -> Result<(StatusCode, Json<PushSubscription>), ApiError> {
+    let endpoint = req.endpoint.trim().to_string();
+    if !endpoint.starts_with("https://") && !endpoint.starts_with("http://") {
+        return Err(ApiError::bad_request(
+            "El campo 'endpoint' debe ser una URL válida",
+        ));
+    }
+    if req.keys.p256dh.trim().is_empty() || req.keys.auth.trim().is_empty() {
+        return Err(ApiError::bad_request(
+            "Las claves 'keys.p256dh' y 'keys.auth' son obligatorias",
+        ));
+    }
+
+    let mut data = state
+        .data
+        .write()
+        .map_err(|_| ApiError::internal("state lock poisoned"))?;
+
+    // Deduplicate by endpoint so re-subscribing refreshes the vault/key binding cleanly
+    data.push_subscriptions
+        .retain(|s| s.endpoint != endpoint);
+
+    let sub = PushSubscription {
+        id: state.next_id("push"),
+        vault_id: req.vault_id.trim().to_string(),
+        key_hash: req.key_hash.trim().to_lowercase(),
+        endpoint,
+        keys: req.keys,
+        created_at_ms: now_ms(),
+    };
+    data.push_subscriptions.push(sub.clone());
+    state.persist(&data).map_err(ApiError::internal)?;
+    Ok((StatusCode::CREATED, Json(sub)))
+}
+
+async fn unsubscribe_push(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<DeletePushSubscriptionRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let endpoint = req.endpoint.trim();
+    if endpoint.is_empty() {
+        return Err(ApiError::bad_request("Falta el campo 'endpoint'"));
+    }
+
+    let mut data = state
+        .data
+        .write()
+        .map_err(|_| ApiError::internal("state lock poisoned"))?;
+    let before = data.push_subscriptions.len();
+    data.push_subscriptions.retain(|s| s.endpoint != endpoint);
+    let removed = before.saturating_sub(data.push_subscriptions.len());
+    if removed > 0 {
+        state.persist(&data).map_err(ApiError::internal)?;
+    }
+    Ok(Json(serde_json::json!({ "removed": removed })))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -744,6 +832,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/escrows", get(list_escrows).post(create_escrow))
         .route("/escrows/{id}", patch(update_escrow))
         .route("/audit/{vault_id}", get(audit_vault))
+        .route("/push/subscriptions", get(list_push_subscriptions))
+        .route(
+            "/push/subscribe",
+            post(subscribe_push).delete(unsubscribe_push),
+        )
         .layer(CorsLayer::permissive())
         .with_state(state)
 }
@@ -1047,5 +1140,39 @@ mod tests {
         assert_eq!(audit["summary"]["total_escrow_lovelace"], 150000000);
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn push_subscription_lifecycle() {
+        let app = build_router(Arc::new(AppState::in_memory("preprod")));
+        let (st, sub) = send_json(
+            &app,
+            Method::POST,
+            "/push/subscribe",
+            Some(json!({
+                "vault_id": "vault-citax-1",
+                "key_hash": "aaaa1111",
+                "endpoint": "https://push.example.com/sub/1",
+                "keys": { "p256dh": "key1", "auth": "auth1" }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(sub["vault_id"], "vault-citax-1");
+
+        let (st, list) =
+            send_json(&app, Method::GET, "/push/subscriptions?vault_id=vault-citax-1", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(list.as_array().unwrap().len(), 1);
+
+        let (st, del) = send_json(
+            &app,
+            Method::DELETE,
+            "/push/subscribe",
+            Some(json!({ "endpoint": "https://push.example.com/sub/1" })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(del["removed"], 1);
     }
 }

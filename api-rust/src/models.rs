@@ -270,3 +270,34 @@ pub struct AuditResponse {
     pub streams: Vec<PayrollStream>,
     pub escrows: Vec<MilestoneEscrow>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushKeys {
+    pub p256dh: String,
+    pub auth: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PushSubscription {
+    pub id: String,
+    pub vault_id: String,
+    #[serde(default)]
+    pub key_hash: String,
+    pub endpoint: String,
+    pub keys: PushKeys,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreatePushSubscriptionRequest {
+    pub vault_id: String,
+    #[serde(default)]
+    pub key_hash: String,
+    pub endpoint: String,
+    pub keys: PushKeys,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeletePushSubscriptionRequest {
+    pub endpoint: String,
+}

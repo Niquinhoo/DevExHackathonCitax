@@ -1,59 +1,115 @@
-# Pitch: qué tenemos que contar
+# Citax Vault — Business Pitch Deck Script (English)
 
-Las bases piden un pitch que muestre **una posible rentabilidad**. Si nos preseleccionan, se presenta en una videollamada grabada el 15/12. Si no, este contenido va como PDF a esta carpeta (`pitch/Pitch.pdf`) antes del 15/12 18:00 UTC.
-
-El jurado evalúa ejecución técnica, innovación y aplicabilidad real, completitud, seguridad y uso correcto de `cardano-init` y `contracts-library`. Cada parte del pitch tiene que pegarle a alguno de esos puntos.
-
-Duración sugerida: 5 minutos + preguntas. El evento es en inglés: conviene armar el PDF y la presentación en inglés.
+> 5-minute VC-oriented presentation + Q&A prep for the **Cardano DevX Hackathon Business Phase** (Dec 15, 2026).  
+> Export slides from this script into `pitch/Pitch.pdf`.
 
 ---
 
-## 1. Problema (30 s)
-- ¿Qué problema DeFi resolvemos y para quién?
-- Un dato o ejemplo concreto que lo haga tangible.
+## Slide 1 — Title & Hook (15 s)
+**Citax Vault**  
+*Programmable Multisig Treasury, Business Smart Accounts & Streaming Payroll on Cardano.*
 
-## 2. Solución (45 s)
-- Qué hace el producto, en una oración.
-- Por qué en Cardano (modelo eUTxO, costos predecibles, seguridad de los validators).
-- Qué tiene de nuevo frente a lo que ya existe. → *innovación*
-
-## 3. Demo (1 min 30 s)
-- Flujo principal de punta a punta en el front, corriendo contra **preprod**.
-- Mostrar la transacción en un explorer de preprod.
-- Tener un video grabado de respaldo por si falla la red en vivo. → *completitud*
-
-## 4. Cómo está hecho (1 min)
-- Diagrama: front (React + Vite) → API (Rust) → off-chain (MeshJS) → validators (Aiken) en preprod.
-- Qué generamos con `cardano-init` y qué contratos/helpers de `contracts-library` usamos (Use / Compose / Fork). → *herramientas*
-- Tests: unitarios de los validators + end-to-end en devnet (`just test`). → *ejecución técnica*
-- Seguridad: qué condiciones validan los contratos, qué ataques consideramos (doble satisfacción, datums maliciosos, control de firmantes, etc.). → *seguridad*
-- Qué es nuevo y qué es preexistente (las bases lo piden).
-
-## 5. Modelo de negocio y rentabilidad (1 min) ← obligatorio
-- **Cómo gana plata:** fees por transacción, spread, suscripción, comisión sobre volumen, tesorería, etc.
-- **Números:** usuarios o volumen esperado × fee = ingreso estimado. Un escenario conservador y uno optimista.
-- **Costos:** infraestructura (proveedor de chain, hosting), auditoría de contratos, equipo.
-- **Mercado:** tamaño del segmento DeFi en Cardano al que apuntamos (TVL, usuarios activos).
-- **Competencia:** quién más lo hace y por qué ganamos.
-
-## 6. Roadmap y equipo (30 s)
-- Qué falta para mainnet: auditoría, features, liquidez.
-- Integrantes y qué hizo cada uno.
-- Cierre: una frase que resuma por qué vale la pena.
+> "Safe holds over \$100B on EVM and Sablier streams payroll for hundreds of crypto teams. On Cardano, organizations still rely on single-key wallets and spreadsheets. We built **Citax Vault** to close that exact gap natively on eUTxO."
 
 ---
 
-## Preguntas que nos pueden hacer
-- ¿Por qué este diseño de validators y no otro?
-- ¿Qué pasa si un usuario manda un datum o redeemer inválido?
-- ¿Cómo escala con muchos usuarios a la vez (contención de UTxOs)?
-- ¿Qué tomaron de `contracts-library` y qué escribieron ustedes?
-- ¿De dónde sale la primera liquidez o los primeros usuarios?
-- ¿Cuánto cuesta auditarlo y llevarlo a mainnet?
+## Slide 2 — The Problem & Market Gap (35 s)
+- **AlphaGrowth Cardano PRIME Audit:** Cardano DeFi scored **51.3 / 100**, with two glaring infrastructure gaps:
+  - **Multisig & Treasury: 43.8 / 100**
+  - **Business Smart Accounts / Wallets: 50.0 / 100**
+- **Real pain today:**
+  - **Project Catalyst** funds hundreds of teams every round. Most hold grant ADA in one founder's wallet (single point of failure) or wrestle with raw CBOR files for basic multisig.
+  - Giving operational budget to an employee, contractor, or AI agent is all-or-nothing — there are no programmable spending limits on standard wallets.
+  - Community accountability for Catalyst milestones happens in static spreadsheets instead of verifiable on-chain proofs.
 
-## Checklist del material
-- [ ] Slides / PDF en inglés
-- [ ] Diagrama de arquitectura
-- [ ] Video de respaldo de la demo
-- [ ] Direcciones de scripts y policy IDs a mano (están en el README)
-- [ ] Números del modelo de negocio revisados
+---
+
+## Slide 3 — The Solution & eUTxO Innovations (45 s)
+**Citax Vault** is a non-custodial, two-tier corporate treasury PWA on Cardano:
+
+1. **Main Treasury (M-of-N):** Shared vault with PR-style partial signing (`wallet.signTx(cbor, true)`) coordinated off-chain by our Rust API — zero private keys ever touch our servers.
+2. **Operating Smart Accounts (1-of-1 Corporate Cards):** Autonomous spending under strict on-chain `withdraw-0` guardrails (per-tx limit, rolling period cap, cooldown window, recipient allowlist, fee cap) that only the company admin can modify.
+3. **eUTxO Superpower — Atomic Multi-Output Funding:** One single transaction and one round of multisig signatures spends from the treasury, pays the protocol fee once, and funds multiple linear `Vesting` payroll streams and `milestone_escrow` contracts in parallel (>75% less multisig friction than EVM).
+4. **UX & Transparency:** 1-click corporate presets, a client-side **Pre-Flight Policy Simulator** before opening the wallet, and a public **Proof-of-Treasury (`/audit/:vaultId`)** portal for Catalyst voters and investors.
+
+---
+
+## Slide 4 — Live Demo Flow on Cardano Preprod (90 s)
+*(Have a 90-second backup screen recording ready.)*
+
+1. **Onboarding (15 s):** Select *Catalyst Milestone Vault (2-of-3)* preset or *Employee Smart Card (1-of-1)*; inspect active `withdraw-0` rules.
+2. **Pre-Flight Policy Check (20 s):** Attempt a spend above the per-tx cap → simulator blocks it immediately with exact rule feedback; adjust amount → passes with exact `0.50%` `FeeTag` fee calculation.
+3. **Multisig Approval & Atomic Execution (30 s):** Founder 1 proposes & signs partially (`1/2`) → Founder 2 co-signs in the PR inbox (`2/2`) → submits to **Cardano Preprod** → verify live tx on **Preprod Cardanoscan**.
+4. **Payroll Claim & Public Audit (25 s):** Show live ticking `Vesting` balance + `milestone_escrow` approval, then open `/audit/:vaultId` showing live transparent proof.
+
+---
+
+## Slide 5 — Architecture, Tooling & Security (60 s)
+- **Built with `cardano-init`:** Clean interface contract (`blueprint/plutus.json` + `.env`), one-command `just build`, `just test`, `just api`, `just frontend`.
+- **Genuine `ContractsLibrary v0.2.0` composition (Use & Compose):**
+  - Reuses precompiled `Settings` (for both global `ProtocolSettings` and per-vault `WalletConfig`), `Smart Wallet` (+ built-in `withdraw-0` rules), and `Linear Vesting`.
+  - Adds **two custom Plutus V3 Aiken validators**:
+    1. `protocol_fee_guard` (`withdraw` + CIP-69 `publish`) — enforces global pause and `0.50%` protocol fee (`1.5 ADA` min-UTxO floor, hard `5%` on-chain cap).
+    2. `milestone_escrow` (`spend`) — pluggable `Credential` (`payer` / `arbiter`), deadline enforcement, and **pause-immune `Refund` escape hatch**.
+- **Security & Testing:**
+  - **22 Aiken unit & adversarial tests** (double satisfaction with `FeeTag` / `EscrowPayoutTag`, fake Settings NFT, unauthorized rule deregistration during `Spend`, wrong validity bound, excessive fee cap).
+  - **17 off-chain Vitest tests + full Yaci DevKit E2E test** + Rust coordinator tests + GitHub Actions CI.
+
+---
+
+## Slide 6 — Business Model & Path to Profitability (60 s)
+Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero custody license** (100% non-custodial software). It generates revenue from Day 1 with the first paying team.
+
+### Dual Revenue Model
+1. **On-Chain Protocol Fee (Enforced in Smart Contracts):** `0.50%` (`50 bps`, min `1.5 ADA`, hard-capped at `5%`) automatically routed via `protocol_fee_guard` and `milestone_escrow` on treasury outflows and milestone approvals.
+2. **B2B SaaS Subscription (Off-Chain):**
+   - **Starter (Free):** 1 Main Treasury, up to 3 signers, public `/audit` portal.
+   - **Pro (\$79 / month):** Unlimited Operating Smart Accounts, advanced guardrails, batch payroll, accounting CSV exports, push notifications.
+
+### Unit Economics (Conservative vs. Optimistic — Year 1)
+
+| Metric | Conservative (25 teams) | Target / Optimistic (150 teams) |
+|---|---:|---:|
+| Active Catalyst / DAO / Startup treasuries | 25 | 150 |
+| Avg monthly treasury outflow per team | \$12,000 | \$25,000 |
+| Monthly on-chain fee volume (`0.50%`) | \$1,500 / mo | \$18,750 / mo |
+| Pro SaaS subscribers (\$79/mo, 60% conversion) | \$1,185 / mo (15 teams) | \$7,110 / mo (90 teams) |
+| **Total Monthly Revenue (MRR)** | **\$2,685 / mo** | **\$25,860 / mo** |
+| **Annualized Revenue (ARR)** | **\$32,220 / yr** | **\$310,320 / yr** |
+| Infra cost (Demeter/Blockfrost + Rust API + Hosting) | ~\$150 / mo | ~\$500 / mo |
+
+- **Breakeven:** Just **2 Pro teams** or **\$30,000/mo** in protocol outflow covers full infrastructure costs.
+- **Audit funding:** A dedicated external Aiken audit (~USD 15k–25k) is funded via Project Catalyst / Cardano Foundation mainnet grant and paid back within 6–9 months under the conservative scenario.
+
+---
+
+## Slide 7 — Roadmap & Team (30 s)
+- **Dec 2026 (Done — Hackathon):** Full MVP on Cardano `preprod`, 22 Aiken security tests, E2E devnet suite, Rust multisig coordinator, PWA frontend.
+- **Q1 2027:** Independent Aiken audit of `protocol_fee_guard` and `milestone_escrow`, native token fee support, Web Push notifications for signers, hardware wallet (Ledger/Trezor) testing.
+- **Q2 2027:** Cardano **Mainnet launch** onboarding first 10 Project Catalyst Fund teams + DAO governance adapter (`ContractsLibrary DAO` credential as vault admin).
+
+**Team Citax:** Matías Giménez (Rust API & PWA), Valentín Nolasco (Spec & Aiken Validators), Facundo Nicolás Triberti (MeshJS Off-chain, Devnet E2E & Integration).
+
+> *"Citax Vault turns Cardano's eUTxO model into the safest, cleanest corporate treasury in Web3 — monetizing from the very first team."*
+
+---
+
+## Judge Q&A Prep
+
+1. **Why this validator architecture instead of one monolithic contract?**  
+   Composing `ContractsLibrary`'s `Smart Wallet`, `Settings`, and `Vesting` avoids reinventing audited primitives while isolating our custom logic into two small, auditable Plutus V3 scripts (`protocol_fee_guard` and `milestone_escrow`).
+2. **How do you prevent double satisfaction?**  
+   Every fee output from a vault must carry `InlineDatum(FeeTag { wallet_policy, wallet_token_name })`, and every escrow payout/fee must carry `InlineDatum(EscrowPayoutTag { escrow_ref })` referencing the exact spent UTxO.
+3. **What if the protocol admin key is compromised and pauses the protocol or raises fees to 100%?**  
+   Two hard on-chain mitigations: (a) `fee_bps` has an immutable `<= 500` (5%) cap checked in both validators, and (b) `milestone_escrow.Refund` bypasses `pause_protocol` once `deadline` passes so funds can never be trapped.
+4. **How do you handle UTxO contention as teams grow?**  
+   Main Treasuries process low-frequency governance spends; high-frequency daily operations are isolated into separate **Operating Smart Accounts (1-of-1)** per department/agent, each with its own independent state UTxO. And batch payroll creates N independent `Vesting` UTxOs in one tx, so employees claim in parallel with zero contention.
+5. **Where do the first customers come from?**  
+   Direct outreach to funded **Project Catalyst** proposals (publicly listed every round with immediate milestone accountability needs) plus Cardano DAOs and dev agencies.
+
+---
+
+## Material Checklist
+- [ ] Export `pitch/Pitch.pdf` in English from this script
+- [ ] Attach live Preprod script addresses & tx hashes (after `T-3.4`)
+- [ ] Record 90-second backup demo video on Preprod

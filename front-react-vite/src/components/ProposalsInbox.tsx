@@ -2,6 +2,7 @@ import { useState } from "react";
 import { cardanoscanTxUrl } from "../config";
 import type { Proposal, ProposalStatus, Vault } from "../lib/api";
 import { formatAdaCompact, formatDateTime, shortHash } from "../lib/citaxProtocol";
+import { errorMessage, isRealTx } from "../lib/citax";
 import { signTxCbor, submitSignedTx, type ConnectedWalletSession } from "../lib/wallet";
 import { IconCheck, IconChevronDown, IconExternal, IconKey } from "./Icons";
 
@@ -65,20 +66,24 @@ export function ProposalsInbox({
 
     setBusyId(p.id);
     try {
-      let updatedCbor = `${p.tx_cbor}${signerHash.slice(0, 8)}`;
-      if (
-        walletSession &&
-        walletSession.paymentKeyHash.toLowerCase() === signerHash.toLowerCase()
-      ) {
-        updatedCbor = await signTxCbor(walletSession.wallet, p.tx_cbor, true);
+      // A proposal built by the off-chain builders holds a real transaction to sign.
+      const live = isRealTx(p.tx_cbor);
+      const walletIsSigner =
+        walletSession && walletSession.paymentKeyHash.toLowerCase() === signerHash.toLowerCase();
+      if (live && !walletIsSigner) {
+        throw new Error(`Conectá la wallet de ${aliasFor(signerHash)} para firmar esta transacción.`);
       }
+      // Demo proposals carry a placeholder body: record the signature without a wallet.
+      const updatedCbor = walletIsSigner
+        ? await signTxCbor(walletSession.wallet, p.tx_cbor, true)
+        : `${p.tx_cbor}${signerHash.slice(0, 8)}`;
       await onSignProposal(p.id, signerHash, updatedCbor);
       setFeedback({ id: p.id, ok: true, msg: `Firmado por ${aliasFor(signerHash)}.` });
     } catch (err) {
       setFeedback({
         id: p.id,
         ok: false,
-        msg: err instanceof Error ? err.message : String(err),
+        msg: errorMessage(err),
       });
     } finally {
       setBusyId(null);
@@ -89,23 +94,20 @@ export function ProposalsInbox({
     setFeedback(null);
     setBusyId(p.id);
     try {
-      let txHash: string;
-      if (walletSession) {
-        try {
-          txHash = await submitSignedTx(walletSession.wallet, p.tx_cbor);
-        } catch {
-          txHash = `${Date.now().toString(16).padStart(64, "a").slice(0, 64)}`;
-        }
-      } else {
-        txHash = `${Date.now().toString(16).padStart(64, "b").slice(0, 64)}`;
-      }
+      // Live failures surface as errors; only demo proposals get a placeholder hash.
+      const live = isRealTx(p.tx_cbor);
+      if (live && !walletSession) throw new Error("Conectá una wallet para enviar la transacción.");
+      const txHash =
+        live && walletSession
+          ? await submitSignedTx(walletSession.wallet, p.tx_cbor)
+          : `${Date.now().toString(16).padStart(64, "b").slice(0, 64)}`;
       await onSubmitProposal(p.id, txHash);
       setFeedback({ id: p.id, ok: true, msg: "Transacción enviada a Cardano." });
     } catch (err) {
       setFeedback({
         id: p.id,
         ok: false,
-        msg: err instanceof Error ? err.message : String(err),
+        msg: errorMessage(err),
       });
     } finally {
       setBusyId(null);

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CreateProposalPayload, ProposalKind, Vault } from "../lib/api";
 import { formatAdaCompact, simulatePreFlight } from "../lib/citaxProtocol";
+import { errorMessage, getVaultDeployment, liveBlocker, liveMode, liveSpend } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import { IconCheck, IconChevronDown, IconSend, IconX } from "./Icons";
 
@@ -50,6 +51,7 @@ export function PreFlightSimulator({
   );
 
   const firstFailure = report.checks.find((c) => !c.passed);
+  const mode = liveMode(walletSession, vault.id);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -59,20 +61,29 @@ export function PreFlightSimulator({
     setSubmitting(true);
     try {
       const signer = walletSession?.paymentKeyHash ?? vault.members[0]?.key_hash;
-      const demoCbor = `84a40081825820${Date.now().toString(16).padStart(64, "0").slice(0, 64)}0001`;
+      const deployment = getVaultDeployment(vault.id);
+      // Live: a real vault spend from the off-chain builder, signed by the proposer.
+      const live =
+        walletSession && deployment && !liveBlocker(walletSession) && kind === "spend"
+          ? await liveSpend(walletSession, deployment, {
+              address: recipient.trim(),
+              lovelace: BigInt(report.amountLovelace),
+            })
+          : null;
       await onCreateProposal(vault.id, {
         kind,
         description: description.trim() || "Transferencia desde bóveda",
         recipient: recipient.trim(),
         amount_lovelace: Number(report.amountLovelace),
-        fee_lovelace: Number(report.protocolFeeLovelace),
-        tx_cbor: demoCbor,
+        fee_lovelace: Number(live?.fee ?? report.protocolFeeLovelace),
+        // Demo: a placeholder body; it is never submitted (no vault deployment here).
+        tx_cbor: live?.txCbor ?? `84a40081825820${Date.now().toString(16).padStart(64, "0").slice(0, 64)}0001`,
         signer_key_hash: signer,
         created_by: walletSession?.name ?? vault.members[0]?.alias ?? "Operador",
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -91,7 +102,7 @@ export function PreFlightSimulator({
       <form className="sheet-card" onSubmit={handleSubmit}>
         <div className="row-between">
           <div>
-            <h2 style={{ fontSize: 18 }}>Enviar desde {vault.name}</h2>
+            <h2>Enviar desde {vault.name}</h2>
             <span className="field-hint">
               Disponible: {vaultBalanceAda.toLocaleString("en-US", { minimumFractionDigits: 2 })} ADA
             </span>
@@ -235,6 +246,7 @@ export function PreFlightSimulator({
           </div>
         </details>
 
+        <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
         {error && <div className="note-box danger">{error}</div>}
 
         <div className="row-between">

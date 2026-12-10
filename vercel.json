@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm --prefix off-chain ci --no-fund --no-audit && npm --prefix front-react-vite ci --no-fund --no-audit",
+  "buildCommand": "curl -fsSL https://github.com/aiken-lang/aiken/releases/download/v1.1.24/aiken-x86_64-unknown-linux-musl.tar.gz | tar -xz --strip-components=1 -C /tmp aiken-x86_64-unknown-linux-musl/aiken && mkdir -p blueprint && (cd on-chain && /tmp/aiken build && cp plutus.json ../blueprint/plutus.json) && npm --prefix front-react-vite run build",
+  "outputDirectory": "front-react-vite/dist",
+  "rewrites": [
+    {
+      "source": "/((?!assets/|fonts/|sw\\.js|manifest\\.webmanifest|icon.*|apple-touch-icon\\.png).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    }
+  ]
+}

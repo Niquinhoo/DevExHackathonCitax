@@ -3,7 +3,9 @@ import { config } from "../config";
 import type { CreateVaultPayload, Vault, VaultMember } from "../lib/api";
 import {
   DEFAULT_PROTOCOL_FEE_BPS,
+  MAX_INLINE_EXTRA_GUARDRAILS,
   VAULT_PRESETS,
+  estimateInlineScriptBudget,
   shortHash,
   type VaultPreset,
 } from "../lib/citaxProtocol";
@@ -87,16 +89,27 @@ export function CreateVault({
     setMembers((prev) => prev.map((m, i) => (i === index ? { ...m, ...patch } : m)));
   }
 
+  const parsedAllowList = allowListRaw
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const currentRulesPreview = {
+    per_tx_limit_lovelace: perTxAda ? Math.round(Number(perTxAda) * 1_000_000) : null,
+    period_limit_lovelace: periodAda ? Math.round(Number(periodAda) * 1_000_000) : null,
+    period_ms: periodAda ? (preset?.rules.period_ms ?? 7 * 24 * 60 * 60 * 1000) : null,
+    cooldown_ms: cooldownMin ? Math.round(Number(cooldownMin) * 60_000) : null,
+    fee_cap_lovelace: preset?.rules.fee_cap_lovelace ?? null,
+    protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
+    allow_list: parsedAllowList,
+  };
+  const inlineBudget = estimateInlineScriptBudget(currentRulesPreview);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!preset) return;
     setError("");
     if (!name.trim()) return;
-
-    const allowList = allowListRaw
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
 
     const payload: CreateVaultPayload = {
       name: name.trim(),
@@ -109,15 +122,7 @@ export function CreateVault({
       admin_key_hash: walletSession?.paymentKeyHash ?? members[0]?.key_hash ?? randomHex(56),
       threshold,
       members,
-      rules: {
-        per_tx_limit_lovelace: perTxAda ? Math.round(Number(perTxAda) * 1_000_000) : null,
-        period_limit_lovelace: periodAda ? Math.round(Number(periodAda) * 1_000_000) : null,
-        period_ms: periodAda ? (preset.rules.period_ms ?? 7 * 24 * 60 * 60 * 1000) : null,
-        cooldown_ms: cooldownMin ? Math.round(Number(cooldownMin) * 60_000) : null,
-        fee_cap_lovelace: preset.rules.fee_cap_lovelace ?? 2_500_000,
-        protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
-        allow_list: allowList,
-      },
+      rules: currentRulesPreview,
     };
 
     setSubmitting(true);
@@ -333,7 +338,12 @@ export function CreateVault({
 
             <details className="tech-details">
               <summary>
-                <span>Límites y guardrails on-chain</span>
+                <span className="row-wrap" style={{ gap: 8 }}>
+                  <span>Límites y guardrails on-chain</span>
+                  <span className={`pill ${inlineBudget.fitsInlineL1 ? "ok" : "danger"}`}>
+                    {(inlineBudget.estimatedTxBytes / 1024).toFixed(1)} / 16 KB L1
+                  </span>
+                </span>
                 <IconChevronDown size={14} />
               </summary>
               <div className="tech-details-body">
@@ -385,6 +395,14 @@ export function CreateVault({
               </div>
             </details>
 
+            {!inlineBudget.fitsInlineL1 && (
+              <div className="note-box danger">
+                Seleccionaste {inlineBudget.extraRulesCount} guardrails adicionales (~
+                {(inlineBudget.estimatedTxBytes / 1024).toFixed(1)} KB). Cardano L1 admite hasta{" "}
+                {MAX_INLINE_EXTRA_GUARDRAILS} guardrails inline + protocol_fee_guard (16 KB máx. sin
+                CIP-33). Dejá vacíos los demás campos para crear on-chain.
+              </div>
+            )}
             <p className={`mode-line${liveBlocker(walletSession) ? "" : " live"}`}>
               {liveBlocker(walletSession)
                 ? `Modo demo: ${liveBlocker(walletSession)}`
@@ -393,7 +411,11 @@ export function CreateVault({
             {step && <div className="note-box">{step}</div>}
             {error && <div className="note-box danger">{error}</div>}
 
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting || (!liveBlocker(walletSession) && !inlineBudget.fitsInlineL1)}
+            >
               {submitting ? "Creando bóveda..." : "Crear bóveda"}
             </button>
           </form>

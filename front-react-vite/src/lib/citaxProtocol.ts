@@ -49,7 +49,7 @@ export const VAULT_PRESETS: VaultPreset[] = [
       protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
       allow_list: [],
     },
-    activeScripts: ["smart_wallet", "fee_cap", "protocol_fee_guard"],
+    activeScripts: ["smart_wallet", "lovelace_spending_limit", "fee_cap", "protocol_fee_guard"],
   },
   {
     id: "catalyst-milestone",
@@ -68,7 +68,6 @@ export const VAULT_PRESETS: VaultPreset[] = [
       per_tx_limit_lovelace: 15_000_000_000, // 15,000 ADA
       period_limit_lovelace: 40_000_000_000, // 40,000 ADA / 30d
       period_ms: 30 * 24 * 60 * 60 * 1000,
-      fee_cap_lovelace: 2_500_000,
       protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
       allow_list: [],
     },
@@ -77,8 +76,6 @@ export const VAULT_PRESETS: VaultPreset[] = [
       "lovelace_spending_limit",
       "lovelace_spending_period_limit",
       "protocol_fee_guard",
-      "vesting",
-      "milestone_escrow",
     ],
   },
   {
@@ -86,30 +83,66 @@ export const VAULT_PRESETS: VaultPreset[] = [
     kicker: "Dominio 4 · Business Smart Account",
     name: "Employee / AI Agent Card (1-de-1)",
     tagline:
-      "Cuenta operativa delegada: el operador gasta con 1 firma bajo límites inviolables impuestos on-chain por el admin.",
+      "Cuenta operativa delegada: el operador o agente IA gasta con 1 firma bajo límites inviolables impuestos on-chain.",
     kind: "smart_account",
     defaultThreshold: 1,
     defaultMembers: [{ alias: "Operador / Agente", role: "operator" }],
     rules: {
-      per_tx_limit_lovelace: 150_000_000, // 150 ADA por tx
-      period_limit_lovelace: 500_000_000, // 500 ADA por semana
-      period_ms: 7 * 24 * 60 * 60 * 1000,
-      cooldown_ms: 60 * 60 * 1000, // 1 hora entre pagos
-      fee_cap_lovelace: 1_500_000,
+      per_tx_limit_lovelace: 100_000_000, // 100 ADA por tx (L1 inline profile <16 KB)
+      cooldown_ms: 3 * 60 * 1000, // 3 min anti-loop (o allowlist)
       protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
       allow_list: [],
     },
     activeScripts: [
       "smart_wallet",
       "lovelace_spending_limit",
-      "lovelace_spending_period_limit",
       "spending_window",
-      "full_recipient_allow_list",
-      "fee_cap",
       "protocol_fee_guard",
     ],
   },
 ];
+
+/**
+ * Cardano L1 inline script size estimator (max tx size = 16,384 bytes without CIP-33
+ * reference scripts). Measured byte sizes from compiled Plutus V3 scripts on Preprod.
+ */
+export const MAX_INLINE_EXTRA_GUARDRAILS = 2;
+export const CARDANO_MAX_TX_BYTES = 16_384;
+
+export function estimateInlineScriptBudget(rules: VaultRules): {
+  extraRulesCount: number;
+  estimatedTxBytes: number;
+  fitsInlineL1: boolean;
+} {
+  let scriptBytes = 5_922 + 3_550; // smart_wallet + protocol_fee_guard
+  let extra = 0;
+  if (rules.per_tx_limit_lovelace && rules.per_tx_limit_lovelace > 0) {
+    scriptBytes += 2_255;
+    extra += 1;
+  }
+  if (rules.period_limit_lovelace && rules.period_limit_lovelace > 0 && rules.period_ms) {
+    scriptBytes += 2_615;
+    extra += 1;
+  }
+  if (rules.cooldown_ms && rules.cooldown_ms > 0) {
+    scriptBytes += 1_825;
+    extra += 1;
+  }
+  if (rules.allow_list && rules.allow_list.length > 0) {
+    scriptBytes += 2_129;
+    extra += 1;
+  }
+  if (rules.fee_cap_lovelace && rules.fee_cap_lovelace > 0) {
+    scriptBytes += 1_717;
+    extra += 1;
+  }
+  const estimatedTxBytes = scriptBytes + 1_100; // tx body, datum, certificates & witnesses
+  return {
+    extraRulesCount: extra,
+    estimatedTxBytes,
+    fitsInlineL1: extra <= MAX_INLINE_EXTRA_GUARDRAILS && estimatedTxBytes <= CARDANO_MAX_TX_BYTES,
+  };
+}
 
 /**
  * Exact mirror of `on-chain/lib/protocol_settings.ak::compute_fee`.

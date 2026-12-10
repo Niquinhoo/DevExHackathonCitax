@@ -244,9 +244,73 @@ export function Dashboard({
     }
   }
 
+  const onChainDetailsContent = (
+    <>
+      <div className="row-wrap" style={{ gap: 6 }}>
+        <span className="pill cobalt">
+          Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
+        </span>
+        <span className="pill ok">Protocolo activo</span>
+        <span className="pill">
+          {vault.threshold} de {vault.members.length}{" "}
+          {vault.members.length === 1 ? "firmante" : "firmantes"}
+        </span>
+        {vault.rules.per_tx_limit_lovelace && (
+          <span className="pill">
+            Tope/tx: {formatAdaCompact(vault.rules.per_tx_limit_lovelace)}
+          </span>
+        )}
+        {vault.rules.period_limit_lovelace && (
+          <span className="pill">
+            Período: {formatAdaCompact(vault.rules.period_limit_lovelace)}
+          </span>
+        )}
+        {vault.rules.cooldown_ms && (
+          <span className="pill">
+            Cooldown: {Math.round(vault.rules.cooldown_ms / 60_000)}m
+          </span>
+        )}
+        {vault.rules.allow_list && vault.rules.allow_list.length > 0 && (
+          <span className="pill">
+            Allowlist: {vault.rules.allow_list.length} dir.
+          </span>
+        )}
+      </div>
+
+      <div className="code-panel">
+        <div className="code-head">
+          <span>{vault.id}</span>
+          <span>{vault.network}</span>
+        </div>
+        <div className="code-body">
+          <div className="code-kv">
+            <span className="code-k">wallet_address</span>
+            <span className="code-v">
+              <a
+                href={cardanoscanAddressUrl(vault.wallet_address)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {shortHash(vault.wallet_address, 18, 10)} <IconExternal size={11} />
+              </a>
+            </span>
+            <span className="code-k">wallet_policy</span>
+            <span className="code-v">{shortHash(vault.wallet_policy, 18, 10)}</span>
+            <span className="code-k">settings_nft</span>
+            <span className="code-v">{shortHash(vault.settings_policy, 18, 10)}</span>
+            <span className="code-k">firmantes</span>
+            <span className="code-v">
+              {vault.members.map((m) => m.alias).join(" · ")}
+            </span>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+
   return (
-    <div className="dashboard-grid">
-      <div className="dashboard-primary">
+    <div className="bento-dashboard">
+      <div className="bento-top">
       <header className="hero">
         <div className="hero-art" aria-hidden="true">
           <span className="outer-orbit" />
@@ -336,15 +400,88 @@ export function Dashboard({
             <IconChevronRight size={16} />
           </button>
         </div>
+
+        <div className="hero-desktop-actions">
+          <button type="button" className="hero-btn-white" onClick={() => setShowSendSheet(true)}>
+            <IconSend size={16} />
+            Enviar desde la bóveda
+          </button>
+          <button
+            type="button"
+            className="hero-btn-glass"
+            onClick={() => {
+              setDepositNote("");
+              setShowDepositSheet(true);
+            }}
+          >
+            <IconArrowDown size={16} />
+            Depositar tADA
+          </button>
+        </div>
       </header>
 
-      <button type="button" className="primary-cta" onClick={() => setShowSendSheet(true)}>
+      <aside className="bento-quick-panel" aria-label="Accesos rápidos">
+        <h2 className="bento-panel-title">Accesos rápidos</h2>
+        <button type="button" className="bento-link" onClick={onOpenPayroll}>
+          <div className="bento-link-main">
+            <span className="bento-link-icon cobalt"><IconStream size={16} /></span>
+            <div>
+              <strong>Nómina Batch (1 firma)</strong>
+              <span>Streams lineales Vesting</span>
+            </div>
+          </div>
+          <IconChevronRight size={16} className="bento-link-arrow" />
+        </button>
+        <button type="button" className="bento-link" onClick={onOpenInbox}>
+          <div className="bento-link-main">
+            <span className="bento-link-icon"><IconPullRequest size={16} /></span>
+            <div>
+              <strong>Bandeja de firmas</strong>
+              <span>
+                Coordinación {vault.threshold} de {vault.members.length}
+                {pendingProposals.length > 0 ? ` · ${pendingProposals.length} pend.` : ""}
+              </span>
+            </div>
+          </div>
+          <IconChevronRight size={16} className="bento-link-arrow" />
+        </button>
+        <button
+          type="button"
+          className="bento-link"
+          onClick={() => {
+            setAgentSimResult(null);
+            setShowAgentSheet(true);
+          }}
+        >
+          <div className="bento-link-main">
+            <span className="bento-link-icon"><IconShield size={16} /></span>
+            <div>
+              <strong>AI Agent Card Sandbox</strong>
+              <span>Probar guardrails on-chain</span>
+            </div>
+          </div>
+          <IconChevronRight size={16} className="bento-link-arrow" />
+        </button>
+        <button type="button" className="bento-link" onClick={() => onOpenAudit(vault.id)}>
+          <div className="bento-link-main">
+            <span className="bento-link-icon"><IconAudit size={16} /></span>
+            <div>
+              <strong>Portal Proof-of-Treasury</strong>
+              <span>Link público /audit</span>
+            </div>
+          </div>
+          <IconChevronRight size={16} className="bento-link-arrow" />
+        </button>
+      </aside>
+      </div>
+
+      <button type="button" className="primary-cta mobile-only-cta" onClick={() => setShowSendSheet(true)}>
         <span className="cta-lead"><IconSend size={20} /></span>
         Enviar desde la bóveda
         <span className="cta-trail"><IconChevronRight size={18} /></span>
       </button>
 
-      <div className="quick-actions">
+      <div className="quick-actions mobile-only-actions">
         <button
           type="button"
           className="quick-btn"
@@ -376,9 +513,7 @@ export function Dashboard({
           <span className="quick-label">Agente IA</span>
         </button>
       </div>
-      </div>
 
-      <div className="dashboard-secondary">
       {/* PENDING MULTISIG ACTION BANNER */}
       {pendingProposals.length > 0 && (
         <button type="button" className="action-banner" onClick={onOpenInbox}>
@@ -401,8 +536,10 @@ export function Dashboard({
         </button>
       )}
 
+      {/* BENTO BOTTOM ROW (Movimientos recientes 7fr + Datos on-chain 5fr on desktop) */}
+      <div className="bento-bottom">
       {/* CLEAN RECENT ACTIVITY LIST */}
-      <section className="section-card">
+      <section className="section-card bento-activity-card">
         <div className="section-card-head">
           <h2 className="section-card-title">Movimientos recientes</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenPayroll}>
@@ -509,8 +646,8 @@ export function Dashboard({
         )}
       </section>
 
-      {/* COLLAPSIBLE ON-CHAIN & GUARDRAILS DETAILS (Hidden by default for calm UX) */}
-      <details className="tech-details">
+      {/* COLLAPSIBLE ON-CHAIN & GUARDRAILS DETAILS (Mobile) */}
+      <details className="tech-details mobile-only-details">
         <summary>
           <span className="row-wrap" style={{ gap: 6 }}>
             <IconShield size={14} />
@@ -519,63 +656,20 @@ export function Dashboard({
           <IconChevronDown size={14} />
         </summary>
         <div className="tech-details-body">
-          <div className="row-wrap" style={{ gap: 6 }}>
-            <span className="pill cobalt">
-              Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
-            </span>
-            {vault.rules.per_tx_limit_lovelace && (
-              <span className="pill">
-                Tope/tx: {formatAdaCompact(vault.rules.per_tx_limit_lovelace)}
-              </span>
-            )}
-            {vault.rules.period_limit_lovelace && (
-              <span className="pill">
-                Período: {formatAdaCompact(vault.rules.period_limit_lovelace)}
-              </span>
-            )}
-            {vault.rules.cooldown_ms && (
-              <span className="pill">
-                Cooldown: {Math.round(vault.rules.cooldown_ms / 60_000)}m
-              </span>
-            )}
-            {vault.rules.allow_list && vault.rules.allow_list.length > 0 && (
-              <span className="pill">
-                Allowlist: {vault.rules.allow_list.length} dir.
-              </span>
-            )}
-          </div>
-
-          <div className="code-panel">
-            <div className="code-head">
-              <span>{vault.id}</span>
-              <span>{vault.network}</span>
-            </div>
-            <div className="code-body">
-              <div className="code-kv">
-                <span className="code-k">wallet_address</span>
-                <span className="code-v">
-                  <a
-                    href={cardanoscanAddressUrl(vault.wallet_address)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                   
-                  >
-                    {shortHash(vault.wallet_address, 18, 10)} <IconExternal size={11} />
-                  </a>
-                </span>
-                <span className="code-k">wallet_policy</span>
-                <span className="code-v">{shortHash(vault.wallet_policy, 18, 10)}</span>
-                <span className="code-k">settings_nft</span>
-                <span className="code-v">{shortHash(vault.settings_policy, 18, 10)}</span>
-                <span className="code-k">firmantes</span>
-                <span className="code-v">
-                  {vault.members.map((m) => m.alias).join(" · ")}
-                </span>
-              </div>
-            </div>
-          </div>
+          {onChainDetailsContent}
         </div>
       </details>
+
+      {/* BENTO ON-CHAIN CARD (Desktop) */}
+      <section className="bento-onchain-card" aria-label="Datos on-chain y reglas">
+        <div className="bento-onchain-head">
+          <h2 className="bento-panel-title">Datos on-chain y reglas</h2>
+          <span className="pill cobalt">Plutus V3</span>
+        </div>
+        <div className="stack-sm">
+          {onChainDetailsContent}
+        </div>
+      </section>
       </div>
 
       {/* SEND SHEET (with inline Pre-Flight Simulator) */}

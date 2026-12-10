@@ -53,7 +53,79 @@ function parseProtocol(raw: string | undefined): SettingsDeployment | null {
   }
 }
 
-const protocolDeployment = parseProtocol(import.meta.env.VITE_CITAX_PROTOCOL);
+// Public verified Cardano Preprod deployment (mirrors off-chain/deployments/preprod.json).
+// Enables instant live Preprod transactions when a reviewer supplies only a provider key.
+const DEFAULT_PREPROD_PROTOCOL: SettingsDeployment = {
+  seedUtxo: {
+    txHash: "3926d35ffb11533abfbff1db8ce907cc66b1cd75a382dd0747bcc955e26ccfca",
+    outputIndex: 0,
+  },
+  authKeyHash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+  applyDelay: 0,
+};
+
+const DEFAULT_PREPROD_PROTOCOL_REF: SettingsRef = {
+  policyId: "bfeb52cc518323643f8cb1273d1b7acd5e05d462629ec1b511e4509f",
+  tokenName: "73657474696e6773",
+  address: "addr_test1wzl7k5kv2xpjxepl3jcjw0gm0tx4upw5vf3fasd4z8j9p8czvfvem",
+};
+
+const DEFAULT_PREPROD_VAULT_DEPLOYMENTS: Record<string, VaultDeployment> = {
+  "vault-citax-catalyst": {
+    config: {
+      seedUtxo: {
+        txHash: "9bcb3ef0a55710dd2908b645300d2a271675ed7cf429a02e8e23ef6df9333068",
+        outputIndex: 1,
+      },
+      authKeyHash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      applyDelay: 0,
+    },
+    members: [
+      "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "c841bbef107df0196024250f27218b07d2065d936775e9535b56a60d",
+      "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+    ],
+    threshold: 2,
+    walletSeed: {
+      txHash: "9c6e877487873df5edd1078b261f564eafd5ae78f24732e5aef56e4f7f589a18",
+      outputIndex: 1,
+    },
+    walletTokenName: "0722fc0c601447ea992e82b5d0dcf1fdebf71d8a710cfdaa075b375132692ac0",
+    adminKeyHash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+    protocol: DEFAULT_PREPROD_PROTOCOL_REF,
+    rules: {},
+  },
+  "vault-citax-ops-card": {
+    config: {
+      seedUtxo: {
+        txHash: "9ca8f6c76c0fb706532926c9a92b962790e7f121a2254a681369e7523fbd98ae",
+        outputIndex: 1,
+      },
+      authKeyHash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      applyDelay: 0,
+    },
+    members: ["ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d"],
+    threshold: 1,
+    walletSeed: {
+      txHash: "972d3186e2de5bc6c048dcfefd384df73f94e40d40f250357fe34ef760d706db",
+      outputIndex: 1,
+    },
+    walletTokenName: "ba1dc9bd4ac8645d0c95ab149a4e2f1fcbcf7c17d9ce54c0828d7e52bbb8871d",
+    adminKeyHash: "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+    protocol: DEFAULT_PREPROD_PROTOCOL_REF,
+    rules: {
+      spendingLimit: 100_000_000,
+      allowList: [
+        "addr_test1qrw6ae9zu2nhkqvrmme9thxhzupxhmwlmdjxsskxeye4h8g4fpm02m75c6uezfd0lpmzak6zk9z6qfym57llkynhew5qsqymrz",
+        "addr_test1qzsuevv3er2xayquzkgtvg3c9pwen6k3ajd3u0vw90dqdcv368s4yd5lth055c6lwuwfhlpn42zajklmmgf5ymsm87vq0f6525",
+      ],
+    },
+  },
+};
+
+const protocolDeployment =
+  parseProtocol(import.meta.env.VITE_CITAX_PROTOCOL) ??
+  (config.network === "preprod" ? DEFAULT_PREPROD_PROTOCOL : null);
 
 /** Why live transactions are unavailable, or null when they are. */
 export function liveBlocker(session: ConnectedWalletSession | null): string | null {
@@ -96,7 +168,12 @@ function readAll(): Stored {
 }
 
 export function getVaultDeployment(vaultId: string): VaultDeployment | null {
-  return readAll()[vaultId] ?? null;
+  const stored = readAll()[vaultId];
+  if (stored) return stored;
+  if (config.network === "preprod") {
+    return DEFAULT_PREPROD_VAULT_DEPLOYMENTS[vaultId] ?? null;
+  }
+  return null;
 }
 
 export function saveVaultDeployment(vaultId: string, dep: VaultDeployment): void {

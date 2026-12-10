@@ -35,7 +35,8 @@ test-integration:
 
 # --- Frontend (React + Vite) ---
 # Corre el front contra preprod. Requiere front-react-vite/.env (ver .env.example).
-frontend:
+# Compila on-chain + off-chain primero si aún no existe el paquete compilado.
+frontend: build
     @echo '{{BOLD + CYAN}}▶ frontend · React + Vite · preprod{{NORMAL}}'
     cd front-react-vite && npm install && npm run dev
 

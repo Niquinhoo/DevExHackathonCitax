@@ -1,11 +1,13 @@
-// Library entry point. Re-exports the framework-agnostic core so the package
-// can be imported from a backend or a frontend:
+// Library entry point: the browser-safe Citax Vault core, importable from a
+// frontend (front-react-vite) or a backend:
 //
-//   import { GiftCardContract, ProtocolSettings } from "devexhackathoncitax-off-chain";
+//   import { buildFundPayrollFromVaultTx, ProtocolSettings } from "devexhackathoncitax-off-chain";
 //
-// Node-only helpers (reading the blueprint from disk, building a wallet from
-// environment variables, persisting the Settings deployment) live behind the
-// "devexhackathoncitax-off-chain/node" subpath so they never reach a browser
-// bundle.
-export * from "./contract.js";
-export * from "./settings.js";
+// Node-only helpers (env loading, wallet from mnemonic, deployment files) live
+// behind the "devexhackathoncitax-off-chain/node" subpath so they never reach
+// a browser bundle.
+export * from "./blueprint.js";
+export * from "./protocol-settings.js";
+export * from "./payroll.js";
+export * from "./escrow.js";
+export * from "./vault.js";

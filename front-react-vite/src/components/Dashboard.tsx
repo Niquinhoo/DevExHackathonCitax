@@ -236,7 +236,8 @@ export function Dashboard({
   }
 
   return (
-    <div className="stack-md">
+    <div className="dashboard-grid">
+      <div className="dashboard-primary">
       <header className="hero">
         <div className="hero-art" aria-hidden="true">
           <span className="outer-orbit" />
@@ -366,7 +367,9 @@ export function Dashboard({
           <span className="quick-label">Agente IA</span>
         </button>
       </div>
+      </div>
 
+      <div className="dashboard-secondary">
       {/* PENDING MULTISIG ACTION BANNER */}
       {pendingProposals.length > 0 && (
         <button type="button" className="action-banner" onClick={onOpenInbox}>
@@ -564,6 +567,7 @@ export function Dashboard({
           </div>
         </div>
       </details>
+      </div>
 
       {/* SEND SHEET (with inline Pre-Flight Simulator) */}
       {showSendSheet && (

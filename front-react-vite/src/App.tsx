@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { CreateVault } from "./components/CreateVault";
 import { Dashboard } from "./components/Dashboard";
 import {
+  IconAudit,
+  IconDownload,
   IconHome,
   IconPullRequest,
   IconStream,
@@ -347,92 +349,190 @@ export default function App() {
     (p) => p.vault_id === activeVault?.id && (p.status === "pending" || p.status === "ready")
   ).length;
 
+  const viewTitle: Record<ActiveView, string> = {
+    dashboard: "Resumen de tesorería",
+    proposals: "Bandeja de firmas multisig",
+    payroll: "Nómina Vesting y Escrows",
+    vaults: "Bóvedas y Smart Accounts",
+    audit: "Auditoría pública",
+  };
+
   return (
     <div className="app-shell">
-      <main className="wallet-canvas">
-        {view !== "dashboard" && (
-          <header className="app-top">
-            <button type="button" className="brand-group" onClick={() => navigate("dashboard")}>
-              <span className="brand-mark">
-                <IconVault size={16} />
-              </span>
-              <span className="brand-name">Citax Vault</span>
+      <aside className="desktop-sidebar" aria-label="Navegación principal">
+        <button type="button" className="sidebar-brand" onClick={() => navigate("dashboard")}>
+          <span className="brand-mark">
+            <IconVault size={16} />
+          </span>
+          <span className="sidebar-brand-text">
+            <span className="brand-name">Citax Vault</span>
+            <span className="sidebar-network">{config.network}</span>
+          </span>
+        </button>
+
+        <nav className="sidebar-nav" aria-label="Secciones">
+          {TABS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`sidebar-item ${view === id ? "active" : ""}`}
+              aria-current={view === id ? "page" : undefined}
+              onClick={() => navigate(id)}
+            >
+              <Icon size={18} />
+              <span>{label}</span>
+              {id === "proposals" && pendingForActive > 0 && (
+                <span className="sidebar-badge" aria-label={`${pendingForActive} por firmar`}>
+                  {pendingForActive}
+                </span>
+              )}
             </button>
+          ))}
+          <button
+            type="button"
+            className={`sidebar-item ${view === "audit" ? "active" : ""}`}
+            aria-current={view === "audit" ? "page" : undefined}
+            onClick={() => navigate("audit", activeVault?.id)}
+          >
+            <IconAudit size={18} />
+            <span>Auditoría</span>
+          </button>
+        </nav>
+
+        <div className="sidebar-vaults">
+          <span className="sidebar-section-label">Bóvedas</span>
+          <div className="sidebar-vault-list">
+            {vaults.map((v) => {
+              const isCurrent = v.id === activeVault?.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`sidebar-vault-btn ${isCurrent ? "active" : ""}`}
+                  onClick={() => {
+                    setSelectedVaultId(v.id);
+                    if (view === "audit") navigate("audit", v.id);
+                  }}
+                >
+                  <span className={`status-dot ${isCurrent ? "primary" : ""}`} />
+                  <span className="sidebar-vault-name">{v.name}</span>
+                  <span className="sidebar-vault-meta">
+                    {v.threshold}/{v.members.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="sidebar-footer">
+          {installPrompt && (
+            <button type="button" className="btn btn-sm sidebar-install-btn" onClick={() => void handleInstallApp()}>
+              <IconDownload size={14} />
+              Instalar app (PWA)
+            </button>
+          )}
+          <div className="sidebar-status">
+            <span className="status-dot ok" />
+            <span>Cardano {config.network} · PWA</span>
+          </div>
+        </div>
+      </aside>
+
+      <div className="desktop-main">
+        <main className="wallet-canvas">
+          <header className="desktop-topbar">
+            <div className="desktop-topbar-title">
+              <span className="desktop-topbar-kicker">{activeVault?.name ?? "Citax Vault"}</span>
+              <span className="desktop-topbar-heading">{viewTitle[view]}</span>
+            </div>
             {walletBar}
           </header>
-        )}
-        {view === "dashboard" && activeVault && (
-          <Dashboard
-            vaults={vaults}
-            vault={activeVault}
-            onSelectVault={setSelectedVaultId}
-            proposals={proposals}
-            streams={streams}
-            escrows={escrows}
-            walletSession={walletSession}
-            onCreateProposal={handleCreateProposal}
-            onOpenAudit={(vid) => navigate("audit", vid)}
-            onOpenInbox={() => navigate("proposals")}
-            onOpenPayroll={() => navigate("payroll")}
-            walletBar={walletBar}
-          />
-        )}
 
-        {view === "proposals" && activeVault && (
-          <ProposalsInbox
-            vault={activeVault}
-            proposals={proposals}
-            walletSession={walletSession}
-            onSignProposal={handleSignProposal}
-            onSubmitProposal={handleSubmitProposal}
-          />
-        )}
+          {view !== "dashboard" && (
+            <header className="app-top">
+              <button type="button" className="brand-group" onClick={() => navigate("dashboard")}>
+                <span className="brand-mark">
+                  <IconVault size={16} />
+                </span>
+                <span className="brand-name">Citax Vault</span>
+              </button>
+              {walletBar}
+            </header>
+          )}
+          {view === "dashboard" && activeVault && (
+            <Dashboard
+              vaults={vaults}
+              vault={activeVault}
+              onSelectVault={setSelectedVaultId}
+              proposals={proposals}
+              streams={streams}
+              escrows={escrows}
+              walletSession={walletSession}
+              onCreateProposal={handleCreateProposal}
+              onOpenAudit={(vid) => navigate("audit", vid)}
+              onOpenInbox={() => navigate("proposals")}
+              onOpenPayroll={() => navigate("payroll")}
+              walletBar={walletBar}
+            />
+          )}
 
-        {view === "payroll" && activeVault && (
-          <PayrollEscrow
-            vault={activeVault}
-            streams={streams}
-            escrows={escrows}
-            walletSession={walletSession}
-            onCreateStream={handleCreateStream}
-            onClaimStream={handleClaimStream}
-            onCreateEscrow={handleCreateEscrow}
-            onSettleEscrow={handleSettleEscrow}
-            onCreateProposal={handleCreateProposal}
-          />
-        )}
+          {view === "proposals" && activeVault && (
+            <ProposalsInbox
+              vault={activeVault}
+              proposals={proposals}
+              walletSession={walletSession}
+              onSignProposal={handleSignProposal}
+              onSubmitProposal={handleSubmitProposal}
+            />
+          )}
 
-        {view === "vaults" && (
-          <CreateVault
-            vaults={vaults}
-            activeVaultId={activeVault?.id ?? ""}
-            onSelectVault={(id) => {
-              setSelectedVaultId(id);
-              navigate("dashboard");
-            }}
-            onOpenAudit={(id) => navigate("audit", id)}
-            walletSession={walletSession}
-            onCreateVault={handleCreateVault}
-            onCreatedSuccess={(created) => {
-              setSelectedVaultId(created.id);
-              navigate("dashboard");
-            }}
-          />
-        )}
+          {view === "payroll" && activeVault && (
+            <PayrollEscrow
+              vault={activeVault}
+              streams={streams}
+              escrows={escrows}
+              walletSession={walletSession}
+              onCreateStream={handleCreateStream}
+              onClaimStream={handleClaimStream}
+              onCreateEscrow={handleCreateEscrow}
+              onSettleEscrow={handleSettleEscrow}
+              onCreateProposal={handleCreateProposal}
+            />
+          )}
 
-        {view === "audit" && (
-          <PublicAudit
-            vaultId={auditVaultId ?? activeVault?.id ?? "vault-citax-catalyst"}
-            fallbackVault={
-              vaults.find((v) => v.id === (auditVaultId ?? activeVault?.id)) ?? activeVault
-            }
-            fallbackProposals={proposals}
-            fallbackStreams={streams}
-            fallbackEscrows={escrows}
-            onBack={() => navigate("dashboard")}
-          />
-        )}
-      </main>
+          {view === "vaults" && (
+            <CreateVault
+              vaults={vaults}
+              activeVaultId={activeVault?.id ?? ""}
+              onSelectVault={(id) => {
+                setSelectedVaultId(id);
+                navigate("dashboard");
+              }}
+              onOpenAudit={(id) => navigate("audit", id)}
+              walletSession={walletSession}
+              onCreateVault={handleCreateVault}
+              onCreatedSuccess={(created) => {
+                setSelectedVaultId(created.id);
+                navigate("dashboard");
+              }}
+            />
+          )}
+
+          {view === "audit" && (
+            <PublicAudit
+              vaultId={auditVaultId ?? activeVault?.id ?? "vault-citax-catalyst"}
+              fallbackVault={
+                vaults.find((v) => v.id === (auditVaultId ?? activeVault?.id)) ?? activeVault
+              }
+              fallbackProposals={proposals}
+              fallbackStreams={streams}
+              fallbackEscrows={escrows}
+              onBack={() => navigate("dashboard")}
+            />
+          )}
+        </main>
+      </div>
 
       <nav className="mobile-nav" aria-label="Navegación principal">
         {TABS.map(({ id, label, Icon }) => (

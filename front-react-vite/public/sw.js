@@ -1,6 +1,14 @@
 // Citax Vault Service Worker — Offline shell + Push Notifications ready
-const CACHE_NAME = "citax-vault-v1";
-const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "citax-vault-v2";
+const APP_SHELL = [
+  "/",
+  "/index.html",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -39,7 +47,13 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res.ok && (url.pathname.startsWith("/assets/") || url.pathname === "/icon.svg")) {
+        if (
+          res.ok &&
+          (url.pathname.startsWith("/assets/") ||
+            url.pathname.startsWith("/fonts/") ||
+            url.pathname.endsWith(".png") ||
+            url.pathname === "/icon.svg")
+        ) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
         }
@@ -70,8 +84,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/icon.svg",
-      badge: "/icon.svg",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
       tag: payload.tag || "citax-vault-alert",
       data: { url: payload.url || "/" },
     })

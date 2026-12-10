@@ -92,7 +92,12 @@ En Ethereum/Solana, **Safe** (multisig) y **Sablier** (vesting) son herramientas
      16. `fail_refund_before_deadline_using_upper_bound` (`fail`)
 5. **Limpieza:** Eliminar `on-chain/validators/giftcard.ak` y `spec/giftcard.md` una vez que `protocol_fee_guard` y `milestone_escrow` compilen y pasen todos sus tests.
 
-* **Gate de cierre Día 1:** `just build-on-chain` + `just test-on-chain` en verde, `blueprint/plutus.json` actualizado con nuestros 2 validadores, todo pusheado a `main`.
+* **Gate de cierre Día 1 — ✅ COMPLETADO Y VERIFICADO (10/12):**
+  * Kickoff Form enviado y todos los integrantes registrados en Luma y Discord.
+  * `aiken v1.1.24+bacbeb3` y `just 1.40.0` instalados y verificados en WSL.
+  * `contracts-library-aiken v0.2.0` compilado y verificado usando `reference_publish`, `reference_withdraw`, `sum_at_credential` e `is_authorized`.
+  * `protocol_settings.ak`, `protocol_fee_guard.ak` (12 tests) y `milestone_escrow.ak` (10 tests) implementados; `giftcard.ak` eliminado.
+  * `just build-on-chain && just test-on-chain`: **22/22 tests en verde, 0 errores, 0 warnings**, `blueprint/plutus.json` generado.
 
 ---
 

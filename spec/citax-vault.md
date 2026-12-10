@@ -79,7 +79,7 @@ pub type ProtocolSettings {
 A custom **CIP-69 `withdraw-0` spender rule** for `ContractsLibrary` `Smart Wallet`.
 
 #### Parameters
-- `wallet_policy: PolicyId` — Policy ID (= script hash) of the pinned `Smart Wallet`.
+- `wallet: Credential` — Payment credential (`Script(wallet_policy)`) of the pinned `Smart Wallet` (matches `ContractsLibrary` `WalletScriptParams`).
 - `wallet_token_name: AssetName` — Asset name of the pinned `Smart Wallet`'s identifying NFT.
 - `settings_policy: PolicyId` — Policy ID of the global `ProtocolSettings` NFT.
 - `settings_token_name: AssetName` — Asset name of the global `ProtocolSettings` NFT (`"73657474696e6773"`).
@@ -87,7 +87,7 @@ A custom **CIP-69 `withdraw-0` spender rule** for `ContractsLibrary` `Smart Wall
 #### Anti-Double-Satisfaction Output Tag
 ```aiken
 pub type FeeTag {
-  wallet_policy: PolicyId,
+  wallet: Credential,
   wallet_token_name: AssetName,
 }
 ```

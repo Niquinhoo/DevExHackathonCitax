@@ -136,12 +136,16 @@ export function PublicAudit({
         <div>
           <dt>Nómina comprometida</dt>
           <dd className="tabular">{formatAdaCompact(summary.total_payroll_lovelace)}</dd>
-          <dd className="kpi-sub">{summary.active_streams} streams activos</dd>
+          <dd className="kpi-sub">
+            {summary.active_streams} {summary.active_streams === 1 ? "stream activo" : "streams activos"}
+          </dd>
         </div>
         <div>
           <dt>Escrows por hitos</dt>
           <dd className="tabular">{formatAdaCompact(summary.total_escrow_lovelace)}</dd>
-          <dd className="kpi-sub">{summary.active_escrows} hitos bloqueados</dd>
+          <dd className="kpi-sub">
+            {summary.active_escrows} {summary.active_escrows === 1 ? "hito bloqueado" : "hitos bloqueados"}
+          </dd>
         </div>
       </dl>
 

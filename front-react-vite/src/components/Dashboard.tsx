@@ -137,8 +137,16 @@ export function Dashboard({
 
   const balanceEntry = balancesByAddress[vault.wallet_address];
   const currentLive = balanceEntry && !("error" in balanceEntry) ? balanceEntry : null;
-  const balanceUnavailable = missingConfig().length > 0 || (balanceEntry !== undefined && "error" in balanceEntry);
+  const balanceUnavailable =
+    missingConfig().length > 0 || (balanceEntry !== undefined && "error" in balanceEntry);
   const effectiveBalanceAda = currentLive ? Number(currentLive.lovelace) / 1_000_000 : 0;
+  const smartAccountVault = vaults.find((v) => v.kind === "smart_account");
+  const hasAgentGuardrails = Boolean(
+    vault.rules.per_tx_limit_lovelace ||
+      vault.rules.period_limit_lovelace ||
+      vault.rules.cooldown_ms ||
+      (vault.rules.allow_list && vault.rules.allow_list.length > 0),
+  );
 
   async function copyAddress() {
     await navigator.clipboard.writeText(vault.wallet_address).catch(() => {});
@@ -219,11 +227,12 @@ export function Dashboard({
         detail: `Fee ${bps} bps -> ${fee} lovelace con FeeTag`,
       });
       const allowed = checks.every((c) => c.passed);
+      const countLabel = checks.length === 1 ? "1 guardrail on-chain" : `${checks.length} guardrails on-chain`;
       setAgentSimResult({
         vault_id: vault.id,
         allowed,
         summary: allowed
-          ? `Pago de agente IA APROBADO por ${checks.length} guardrails on-chain.`
+          ? `Pago de agente IA APROBADO por ${countLabel}.`
           : `Pago de agente IA BLOQUEADO on-chain por: ${checks.filter((c) => !c.passed).map((c) => c.rule).join(", ")}`,
         requested_lovelace: amountLovelace,
         protocol_fee_lovelace: fee,
@@ -638,9 +647,14 @@ export function Dashboard({
             </p>
             {depositNote && <div className="note-box">{depositNote}</div>}
 
-            <div className="row-between">
+            <div className="row-between" style={{ gap: 12 }}>
               <span className="field-hint">Preserva el NFT y las reglas activas.</span>
-              <button type="submit" className="btn btn-primary" disabled={depositing}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ flex: "1 1 160px" }}
+                disabled={depositing}
+              >
                 <IconArrowDown size={14} />
                 {depositing ? "Firmando…" : "Depositar"}
               </button>
@@ -677,6 +691,28 @@ export function Dashboard({
                 <IconX size={14} />
               </button>
             </div>
+
+            {!hasAgentGuardrails && (
+              <div className="note-box" style={{ display: "grid", gap: 8 }}>
+                <span>
+                  <strong>{vault.name}</strong> es una Tesorería M-de-N (protegida por quórum{" "}
+                  {vault.threshold}-de-{vault.members.length}, sin límites de tarjeta de agente IA).
+                </span>
+                {smartAccountVault && smartAccountVault.id !== vault.id && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      onSelectVault(smartAccountVault.id);
+                      setAgentAddr(smartAccountVault.rules.allow_list?.[0] ?? "");
+                      setAgentSimResult(null);
+                    }}
+                  >
+                    Cambiar a {smartAccountVault.name}
+                  </button>
+                )}
+              </div>
+            )}
 
             <div className="row-wrap" style={{ gap: 8 }}>
               <button
@@ -758,17 +794,19 @@ export function Dashboard({
                       key={c.rule}
                       className="row-between"
                       style={{
-                        padding: "6px 10px",
-                        borderRadius: 10,
-                        background: "var(--surface-soft, #f3f7fc)",
+                        flexWrap: "nowrap",
+                        alignItems: "center",
+                        padding: "8px 12px",
+                        borderRadius: 12,
+                        background: "var(--surface)",
                         fontSize: 12.5,
                       }}
                     >
-                      <div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <strong className="mono" style={{ fontSize: 11.5 }}>{c.rule}</strong>
                         <div className="field-hint">{c.detail}</div>
                       </div>
-                      <span className={`pill ${c.passed ? "ok" : "danger"}`}>
+                      <span className={`pill ${c.passed ? "ok" : "danger"}`} style={{ flexShrink: 0 }}>
                         {c.passed ? "OK" : "BLOQUEADO"}
                       </span>
                     </div>

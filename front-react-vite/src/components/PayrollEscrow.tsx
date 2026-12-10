@@ -412,10 +412,10 @@ export function PayrollEscrow({
                   gap: 8,
                 }}
               >
-                <div className="row-between" style={{ gap: 8 }}>
+                <div className="row-wrap" style={{ gap: 8 }}>
                   <input
                     className="input"
-                    style={{ flex: 1 }}
+                    style={{ flex: "1 1 160px", minWidth: 0 }}
                     placeholder={`Alias #${idx + 1}`}
                     value={row.alias}
                     onChange={(e) =>
@@ -429,7 +429,7 @@ export function PayrollEscrow({
                     min={2}
                     step="any"
                     className="input tabular"
-                    style={{ width: 110 }}
+                    style={{ flex: "0 0 110px" }}
                     placeholder="ADA"
                     value={row.ada}
                     onChange={(e) =>

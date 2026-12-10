@@ -213,6 +213,15 @@ Expect `Some(datum) = datum_opt`, `datum.amount_lovelace > 0`, and find `own_inp
   - Creates the `Vesting` UTxO directly at `vestingScriptAddress` with `InlineDatum(VestingDatum)`.
   - Preserves vault continuation UTxO.
 
+### 5.5.b Atomic Batch Multi-Recipient Spend & Payroll (N Employees, 1 Signature Round)
+- **eUTxO Superpower:** Before signing, the proposer configures a batch list of `N` recipients and individual amounts (`direct` payouts, `Vesting` payroll streams, and/or `milestone_escrow` locks) plus the computed **total outflow** and **single protocol fee**.
+- **Single atomic transaction:**
+  - Spends the vault UTxO **once** (`Smart Wallet` `Spend` — verified in `checks.ak::validate_spend_continuation`, which constrains only the vault continuation output and allows arbitrary payout outputs).
+  - Evaluates M-of-N signatures **once** on the total batch amount.
+  - Evaluates all `withdraw-0` spending rules and `protocol_fee_guard` **once** on the aggregate `net_outflow` (producing **one** `FeeTag` output to `settings.fee_collector`).
+  - Emits all `N` payout / `Vesting` / `milestone_escrow` outputs atomically (all succeed or all revert).
+  - *Constraint:* If `full_recipient_allow_list` is enabled on the vault, every target address in the batch (plus `fee_collector` and the payer's change address) must be listed in `allowed`.
+
 ### 5.6 Claim Payroll (`Linear Vesting`)
 - `claimParts`: employee signs with `beneficiary` key, `validFrom = chainTime`, receives linearly vested amount, and returns the unvested remainder to `vestingScriptAddress` (until fully vested).
 
@@ -222,6 +231,16 @@ Expect `Some(datum) = datum_opt`, `datum.amount_lovelace > 0`, and find `own_inp
 ### 5.8 Approve / Refund Milestone Escrow
 - **Approve:** `payer` or `arbiter` signs, attaches `ProtocolSettings` reference input, pays contractor (`EscrowPayoutTag`) + protocol fee (`EscrowPayoutTag`).
 - **Refund:** `payer` signs after `deadline` (`validFrom >= deadline`), recovers locked funds even if protocol is paused.
+
+### 5.9 Agentic Smart Accounts (AI Agent / Bot Budget Cards)
+- **Two-tier corporate hierarchy:** A company's **Main Treasury** (`Smart Wallet`, `threshold = M` of `N`) funds and administers an **Operating Smart Account** (`Smart Wallet`, `threshold = 1`, `members = [agentKeyHash]`, `admin = companyAdmin`) dedicated to an autonomous AI agent or backend service.
+- **On-chain guardrails enforced on every agent spend:**
+  - `lovelace_spending_limit` — strict per-transaction cap.
+  - `lovelace_spending_period_limit` — rolling daily/weekly budget cap (stateful `SpendingPeriodState`).
+  - `spending_window` — mandatory cooldown between spends (stops infinite-loop agent drains).
+  - `full_recipient_allow_list` — restricts the agent to pre-approved vendor/API addresses only.
+  - `fee_cap` + `protocol_fee_guard` — caps network fees and enforces global `pause_protocol` kill switch + protocol fee.
+- Even if the AI agent is prompt-injected, bugged, or its key is compromised, Plutus rejects any transaction violating its on-chain guardrails, and the company admin can revoke/update permissions or close the card at any time.
 
 ---
 

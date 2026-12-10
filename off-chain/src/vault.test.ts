@@ -6,7 +6,11 @@ import { hasBundledBlueprint } from "./blueprint.js";
 import { settingsRefFor } from "./protocol-settings.js";
 import {
   advanceSpenderStates,
+  buildAiAgentCardRules,
   decodeVaultState,
+  MAX_BATCH_RECIPIENTS,
+  prepareBatchPayouts,
+  type BatchPayoutItem,
   type VaultDeployment,
   vaultFeeFor,
   vaultScripts,
@@ -72,5 +76,104 @@ describe.runIf(hasBundledBlueprint())("vault scripts", () => {
     const state = { window: { lastUpper: 42 }, period: { period: 86_400_000, accSpend: 7 } };
     const cbor = serializeData(walletDatumToData(walletDatumFor(s, state)), "Mesh");
     expect(decodeVaultState(s, cbor)).toEqual(state);
+  });
+});
+
+describe("prepareBatchPayouts (atomic multi-recipient batch)", () => {
+  const t0 = 1_800_000_000_000;
+  const addr = "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp";
+
+  it("compiles a 10-employee batch into 10 outputs with exact aggregate total", () => {
+    const items: BatchPayoutItem[] = Array.from({ length: 10 }, (_, i) => ({
+      kind: "payroll" as const,
+      terms: {
+        beneficiary: { kind: "key" as const, hash: (i + 1).toString(16).padStart(56, "0") },
+        amountLovelace: BigInt((i + 1) * 10_000_000),
+        startTime: t0,
+        endTime: t0 + 86_400_000,
+        recoveryTime: t0 + 172_800_000,
+      },
+    }));
+    const batch = prepareBatchPayouts(items, {
+      adminKeyHash: DEP.adminKeyHash,
+      protocol: DEP.protocol,
+      networkId: 0,
+    });
+    expect(batch.recipientCount).toBe(10);
+    expect(batch.parts).toHaveLength(10);
+    // sum(1..10) * 10 ADA = 550 ADA = 550_000_000 lovelace
+    expect(batch.totalLovelace).toBe(550_000_000n);
+  });
+
+  it("supports mixed direct + payroll items and rejects empty/oversized/non-positive batches", () => {
+    const mixed: BatchPayoutItem[] = [
+      { kind: "direct", address: addr, lovelace: 25_000_000n },
+      {
+        kind: "payroll",
+        terms: {
+          beneficiary: { kind: "key", hash: "aa".repeat(28) },
+          amountLovelace: 75_000_000n,
+          startTime: t0,
+          endTime: t0 + 86_400_000,
+          recoveryTime: t0 + 172_800_000,
+        },
+      },
+    ];
+    const batch = prepareBatchPayouts(mixed, {
+      adminKeyHash: DEP.adminKeyHash,
+      protocol: DEP.protocol,
+      networkId: 0,
+    });
+    expect(batch.recipientCount).toBe(2);
+    expect(batch.totalLovelace).toBe(100_000_000n);
+
+    expect(() =>
+      prepareBatchPayouts([], { adminKeyHash: DEP.adminKeyHash, protocol: DEP.protocol, networkId: 0 }),
+    ).toThrow(/at least 1/);
+
+    expect(() =>
+      prepareBatchPayouts([{ kind: "direct", address: addr, lovelace: 0n }], {
+        adminKeyHash: DEP.adminKeyHash,
+        protocol: DEP.protocol,
+        networkId: 0,
+      }),
+    ).toThrow(/> 0/);
+
+    const tooMany: BatchPayoutItem[] = Array.from({ length: MAX_BATCH_RECIPIENTS + 1 }, () => ({
+      kind: "direct" as const,
+      address: addr,
+      lovelace: 2_000_000n,
+    }));
+    expect(() =>
+      prepareBatchPayouts(tooMany, { adminKeyHash: DEP.adminKeyHash, protocol: DEP.protocol, networkId: 0 }),
+    ).toThrow(/exceeds max/);
+  });
+});
+
+describe("buildAiAgentCardRules (Agentic Smart Account preset)", () => {
+  const vendor = "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp";
+
+  it("builds a complete 5-rule guardrail set with deduplicated allowList", () => {
+    const rules = buildAiAgentCardRules({
+      maxPerTxLovelace: 20_000_000,
+      periodBudgetLovelace: 100_000_000,
+      allowedVendors: [vendor, vendor],
+    });
+    expect(rules).toEqual({
+      spendingLimit: 20_000_000,
+      periodLimit: { interval: 86_400_000, maxSpend: 100_000_000 },
+      window: 60_000,
+      allowList: [vendor],
+      feeCap: 1_500_000,
+    });
+  });
+
+  it("rejects unsafe AI Agent card configurations", () => {
+    expect(() =>
+      buildAiAgentCardRules({ maxPerTxLovelace: 50_000_000, periodBudgetLovelace: 20_000_000, allowedVendors: [vendor] }),
+    ).toThrow(/periodBudgetLovelace/);
+    expect(() =>
+      buildAiAgentCardRules({ maxPerTxLovelace: 20_000_000, periodBudgetLovelace: 100_000_000, allowedVendors: [] }),
+    ).toThrow(/allowed vendor/);
   });
 });

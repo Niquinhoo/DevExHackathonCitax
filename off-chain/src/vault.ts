@@ -509,3 +509,138 @@ export async function buildFundEscrowFromVaultTx(
     opts,
   );
 }
+
+// ------------------------------------------------------------ Atomic Batch (spec §5.5.b)
+
+/** Safe upper bound per batch tx to stay comfortably inside Cardano's 16 KB tx size limit. */
+export const MAX_BATCH_RECIPIENTS = 25;
+
+/** One item in an atomic multi-recipient batch spend (direct, Vesting payroll, or milestone escrow). */
+export type BatchPayoutItem =
+  | { kind: "direct"; address: string; lovelace: bigint }
+  | { kind: "payroll"; terms: Omit<PayrollTerms, "locker"> & { locker?: PayrollTerms["locker"] } }
+  | { kind: "escrow"; terms: Omit<EscrowTerms, "payer"> & { payer?: EscrowTerms["payer"] } };
+
+/**
+ * Pure helper: validate a batch of recipients and compile all payout outputs +
+ * aggregate lovelace total before signing (spec §5.5.b).
+ */
+export function prepareBatchPayouts(
+  items: readonly BatchPayoutItem[],
+  opts: { adminKeyHash: string; protocol: SettingsRef; networkId: number },
+): { parts: PartEntry[]; totalLovelace: bigint; recipientCount: number } {
+  if (items.length === 0) throw new Error("Batch spend requires at least 1 recipient");
+  if (items.length > MAX_BATCH_RECIPIENTS) {
+    throw new Error(`Batch exceeds max ${MAX_BATCH_RECIPIENTS} recipients per transaction`);
+  }
+
+  const parts: PartEntry[] = [];
+  let totalLovelace = 0n;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    if (item.kind === "direct") {
+      if (item.lovelace <= 0n) throw new Error(`Batch item #${i + 1}: direct payout must be > 0`);
+      parts.push(output({ address: item.address, value: { lovelace: item.lovelace } }));
+      totalLovelace += item.lovelace;
+    } else if (item.kind === "payroll") {
+      if (item.terms.amountLovelace <= 0n) throw new Error(`Batch item #${i + 1}: payroll amount must be > 0`);
+      const full: PayrollTerms = {
+        ...item.terms,
+        locker: item.terms.locker ?? { kind: "key", hash: opts.adminKeyHash },
+      };
+      parts.push(...payrollLockParts(full, opts.networkId));
+      totalLovelace += full.amountLovelace;
+    } else {
+      if (item.terms.amountLovelace <= 0n) throw new Error(`Batch item #${i + 1}: escrow amount must be > 0`);
+      const full: EscrowTerms = {
+        ...item.terms,
+        payer: item.terms.payer ?? { kind: "key", hash: opts.adminKeyHash },
+      };
+      parts.push(...escrowLockParts(full, opts.protocol, opts.networkId));
+      totalLovelace += full.amountLovelace;
+    }
+  }
+
+  return { parts, totalLovelace, recipientCount: items.length };
+}
+
+/**
+ * Atomic multi-recipient batch spend (spec §5.5.b): pays N recipients (direct,
+ * Vesting payroll streams, and/or milestone escrows) from the vault in ONE
+ * transaction, with ONE M-of-N signature round on the total amount and ONE
+ * protocol fee output.
+ */
+export async function buildBatchVaultSpendTx(
+  input: VaultInput,
+  items: readonly BatchPayoutItem[],
+  opts: VaultSpendOptions,
+): Promise<{ built: BuiltTx; fee: bigint; totalPayoutLovelace: bigint; recipientCount: number }> {
+  const { parts, totalLovelace, recipientCount } = prepareBatchPayouts(items, {
+    adminKeyHash: input.deployment.adminKeyHash,
+    protocol: input.deployment.protocol,
+    networkId: networkIdOf(input.network),
+  });
+  const { built, fee } = await buildSpend(input, parts, totalLovelace, opts);
+  return { built, fee, totalPayoutLovelace: totalLovelace, recipientCount };
+}
+
+/**
+ * Atomic batch payroll (spec §5.5.b): funds N employee Linear Vesting streams
+ * from the vault in ONE transaction and ONE M-of-N signature round.
+ */
+export async function buildBatchFundPayrollFromVaultTx(
+  input: VaultInput,
+  streams: ReadonlyArray<Omit<PayrollTerms, "locker"> & { locker?: PayrollTerms["locker"] }>,
+  opts: VaultSpendOptions,
+): Promise<{ built: BuiltTx; fee: bigint; totalPayoutLovelace: bigint; recipientCount: number }> {
+  return buildBatchVaultSpendTx(
+    input,
+    streams.map((terms) => ({ kind: "payroll" as const, terms })),
+    opts,
+  );
+}
+
+// ------------------------------------------------------------ AI Agent Card Preset (spec §5.9)
+
+export type AiAgentCardConfig = {
+  /** Max lovelace an AI agent can spend in a single tx (strictly below). */
+  maxPerTxLovelace: number;
+  /** Rolling budget cap in lovelace per `periodMs`. */
+  periodBudgetLovelace: number;
+  /** Rolling period length in ms (default 24h). */
+  periodMs?: number;
+  /** Cooldown between agent spends in ms (anti-loop, default 60s). */
+  cooldownMs?: number;
+  /** Pre-approved vendor/API bech32 addresses the agent is allowed to pay. */
+  allowedVendors: string[];
+  /** Max network fee in lovelace (default 1_500_000 = 1.5 ADA). */
+  maxNetworkFeeLovelace?: number;
+};
+
+/**
+ * Validate and build on-chain `VaultRules` for an Agentic Smart Account
+ * (AI Agent Budget Card, spec §5.9).
+ */
+export function buildAiAgentCardRules(cfg: AiAgentCardConfig): VaultRules {
+  if (cfg.maxPerTxLovelace <= 0) throw new Error("AI Agent maxPerTxLovelace must be > 0");
+  if (cfg.periodBudgetLovelace < cfg.maxPerTxLovelace) {
+    throw new Error("AI Agent periodBudgetLovelace must be >= maxPerTxLovelace");
+  }
+  const periodMs = cfg.periodMs ?? 86_400_000;
+  const cooldownMs = cfg.cooldownMs ?? 60_000;
+  const feeCap = cfg.maxNetworkFeeLovelace ?? 1_500_000;
+  if (periodMs <= 0) throw new Error("AI Agent periodMs must be > 0");
+  if (cooldownMs <= 0) throw new Error("AI Agent cooldownMs must be > 0");
+  if (feeCap <= 0) throw new Error("AI Agent maxNetworkFeeLovelace must be > 0");
+  if (cfg.allowedVendors.length === 0) {
+    throw new Error("AI Agent card requires at least 1 allowed vendor address");
+  }
+  return {
+    spendingLimit: cfg.maxPerTxLovelace,
+    periodLimit: { interval: periodMs, maxSpend: cfg.periodBudgetLovelace },
+    window: cooldownMs,
+    allowList: [...new Set(cfg.allowedVendors)],
+    feeCap,
+  };
+}

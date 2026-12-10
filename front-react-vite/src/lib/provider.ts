@@ -14,7 +14,7 @@ function demeterEndpoint(): string {
       : config.network === "preview"
         ? "cardano-preview"
         : "cardano-preprod";
-  return `https://${slug}.blockfrost-m1.demeter.run`;
+  return `https://${config.providerKey}.${slug}.blockfrost-m1.dmtr.host/api/v0`;
 }
 
 /**
@@ -43,8 +43,8 @@ export function getChainProvider(): CardanoProvider {
   }
 
   if (config.provider === "demeter") {
-    // Demeter exposes a Blockfrost-compatible REST API; passing full URL with project_id header
-    cachedProvider = new BlockfrostProvider(demeterEndpoint(), config.providerKey);
+    // Demeter authenticates via the key in the hostname; 1-arg URL selects Mesh custom-endpoint mode.
+    cachedProvider = new BlockfrostProvider(demeterEndpoint());
     return cachedProvider;
   }
 

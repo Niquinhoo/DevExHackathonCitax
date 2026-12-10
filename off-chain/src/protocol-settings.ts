@@ -52,6 +52,13 @@ export const DEFAULT_MIN_FEE_LOVELACE = 1_500_000n;
 export const PROPOSE_TTL_MS = 180_000;
 
 /**
+ * Lovelace locked with a Settings UTxO. The library default (1.5 ADA) is short
+ * for a ProtocolSettings datum, which carries an address and, while a proposal
+ * is pending, the value twice.
+ */
+export const SETTINGS_UTXO_LOVELACE = 5_000_000n;
+
+/**
  * Where the contracts read the chain and send transactions. Every Mesh
  * provider (BlockfrostProvider, YaciProvider, ...) is both. Give a MeshWallet
  * the same provider object: its UTxO reads are cached for 10 s, and a submit
@@ -300,6 +307,7 @@ export async function launchProtocolSettings(
     datum: { current: protocolSettingsToData(value), next: null, nextApply: null },
     applyAuth: { kind: "key", hash: deployment.authKeyHash },
     networkId: networkIdOf(input.network),
+    minUtxoLovelace: SETTINGS_UTXO_LOVELACE,
   });
   return { built: await builder.build(parts, { payer: input.wallet }), deployment };
 }

@@ -54,6 +54,7 @@ import {
   paymentKeyHash,
   type ProtocolSettingsValue,
   type SettingsDeployment,
+  SETTINGS_UTXO_LOVELACE,
   type SettingsRef,
   settingsRefFor,
   settingsScriptFor,
@@ -292,6 +293,7 @@ export async function createVaultSettings(
     datum: { current: walletConfigToData(cfg), next: null, nextApply: null },
     applyAuth: { kind: "key", hash: config.authKeyHash },
     networkId: networkIdOf(input.network),
+    minUtxoLovelace: SETTINGS_UTXO_LOVELACE,
   });
   return { built: await builder.build(parts, { payer: input.wallet }), config };
 }
@@ -379,7 +381,10 @@ export type VaultSpendOptions = {
   signers: string[];
   /** POSIX ms; default the chain's time. */
   now?: number;
-  /** Validity window length; default 30 min, clipped by the rules. */
+  /**
+   * Validity window length; default 30 min, clipped by the rules. Keep it
+   * inside the network's time horizon (a Yaci devnet allows ~5 min).
+   */
   ttlMs?: number;
 };
 

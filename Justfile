@@ -33,6 +33,17 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Frontend (React + Vite) ---
+# Corre el front contra preprod. Requiere front-react-vite/.env (ver .env.example).
+frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · React + Vite · preprod{{NORMAL}}'
+    cd front-react-vite && npm install && npm run dev
+
+# --- API (Rust) ---
+api:
+    @echo '{{BOLD + CYAN}}▶ api · Rust{{NORMAL}}'
+    cd api-rust && cargo run
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

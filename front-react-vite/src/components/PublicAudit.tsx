@@ -11,8 +11,7 @@ import {
 import {
   computeVestedPreview,
   formatAdaCompact,
-  shortHash,
-} from "../lib/citaxProtocol";
+  shortHash, statusLabel } from "../lib/citaxProtocol";
 import { IconChevronDown, IconCopy, IconExternal, IconShield } from "./Icons";
 
 interface PublicAuditProps {
@@ -125,35 +124,31 @@ export function PublicAudit({
         </div>
       </div>
 
-      {/* 3 Clean Summary Numbers */}
-      <div className="grid-3">
-        <div className="card" style={{ padding: 16 }}>
-          <span className="field-hint">Gobernanza</span>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }} className="tabular">
-            {vault.threshold}/{vault.members.length}
-          </div>
-          <span className="field-hint">{vault.network}</span>
+      {/* One container, three figures split by a tone step */}
+      <dl className="kpi-strip">
+        <div>
+          <dt>Gobernanza</dt>
+          <dd className="tabular">
+            {vault.threshold} de {vault.members.length}
+          </dd>
+          <dd className="kpi-sub">firmas · {vault.network}</dd>
         </div>
-        <div className="card" style={{ padding: 16 }}>
-          <span className="field-hint">Nómina comprometida</span>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }} className="tabular">
-            {formatAdaCompact(summary.total_payroll_lovelace)}
-          </div>
-          <span className="field-hint">{summary.active_streams} streams activos</span>
+        <div>
+          <dt>Nómina comprometida</dt>
+          <dd className="tabular">{formatAdaCompact(summary.total_payroll_lovelace)}</dd>
+          <dd className="kpi-sub">{summary.active_streams} streams activos</dd>
         </div>
-        <div className="card" style={{ padding: 16 }}>
-          <span className="field-hint">Escrows por hitos</span>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }} className="tabular">
-            {formatAdaCompact(summary.total_escrow_lovelace)}
-          </div>
-          <span className="field-hint">{summary.active_escrows} hitos bloqueados</span>
+        <div>
+          <dt>Escrows por hitos</dt>
+          <dd className="tabular">{formatAdaCompact(summary.total_escrow_lovelace)}</dd>
+          <dd className="kpi-sub">{summary.active_escrows} hitos bloqueados</dd>
         </div>
-      </div>
+      </dl>
 
       {/* Verified Activity */}
       <section className="section-card">
         <div className="section-card-head">
-          <span className="section-card-title">Pagos y propuestas auditables</span>
+          <h2 className="section-card-title">Pagos y propuestas auditables</h2>
           <span className="pill">{proposals.length + streams.length + escrows.length}</span>
         </div>
 
@@ -192,7 +187,7 @@ export function PublicAudit({
             </div>
             <div className="row-right">
               <strong className="tabular">{formatAdaCompact(e.amount_lovelace)}</strong>
-              <span className="pill">{e.status}</span>
+              <span className="pill">{statusLabel(e.status)}</span>
             </div>
           </div>
         ))}
@@ -208,7 +203,7 @@ export function PublicAudit({
             <div className="row-right">
               <strong className="tabular">{formatAdaCompact(p.amount_lovelace)}</strong>
               <span className={`pill ${p.status === "submitted" ? "ok" : "cobalt"}`}>
-                {p.status}
+                {statusLabel(p.status)}
               </span>
             </div>
           </div>

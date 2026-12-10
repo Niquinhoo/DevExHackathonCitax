@@ -509,3 +509,21 @@ export function buildDemoFixtures(): {
 
   return { vaults, proposals, streams, escrows };
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Pendiente",
+  ready: "Lista",
+  submitted: "Enviada",
+  expired: "Expirada",
+  active: "En curso",
+  claimed: "Cobrada",
+  cancelled: "Cancelada",
+  locked: "Bloqueado",
+  approved: "Aprobado",
+  refunded: "Reembolsado",
+};
+
+/** Spanish label for any proposal / stream / escrow status. */
+export function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}

@@ -91,7 +91,7 @@ export function PreFlightSimulator({
       <form className="sheet-card" onSubmit={handleSubmit}>
         <div className="row-between">
           <div>
-            <h2 style={{ fontSize: 18 }}>Enviar desde {vault.name}</h2>
+            <h2>Enviar desde {vault.name}</h2>
             <span className="field-hint">
               Disponible: {vaultBalanceAda.toLocaleString("en-US", { minimumFractionDigits: 2 })} ADA
             </span>

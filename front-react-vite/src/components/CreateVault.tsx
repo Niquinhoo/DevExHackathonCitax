@@ -144,7 +144,7 @@ export function CreateVault({
       {/* Existing Vaults */}
       <section className="section-card">
         <div className="section-card-head">
-          <span className="section-card-title">Cuentas activas ({vaults.length})</span>
+          <h2 className="section-card-title">Cuentas activas ({vaults.length})</h2>
         </div>
         {vaults.map((v) => {
           const isCurrent = v.id === activeVaultId;
@@ -167,8 +167,8 @@ export function CreateVault({
                       </span>
                     )}
                   </span>
-                  <span className="row-sub mono">
-                    {v.threshold}/{v.members.length} firmas · {shortHash(v.wallet_address, 12, 8)}
+                  <span className="row-sub">
+                    {v.threshold} de {v.members.length} firmas · {shortHash(v.wallet_address, 12, 8)}
                   </span>
                 </div>
               </div>
@@ -177,8 +177,8 @@ export function CreateVault({
                 className="btn btn-sm"
                 onClick={() => onOpenAudit(v.id)}
               >
-                <IconAudit size={13} />
-                /audit
+                <IconAudit size={14} />
+                Auditar
               </button>
             </div>
           );
@@ -187,7 +187,9 @@ export function CreateVault({
 
       {/* 3 Presets in 1 Click */}
       <div className="stack-sm">
-        <span className="kicker">Crear nueva bóveda · 1 clic</span>
+        <div className="section-card-head">
+          <h2 className="section-card-title">Crear una bóveda</h2>
+        </div>
         <div className="grid-3">
           {VAULT_PRESETS.map((item) => (
             <button
@@ -233,7 +235,7 @@ export function CreateVault({
             <div className="row-between">
               <div>
                 <span className="kicker">{preset.kicker}</span>
-                <h2 style={{ fontSize: 18 }}>{preset.name}</h2>
+                <h2>{preset.name}</h2>
               </div>
               <button
                 type="button"

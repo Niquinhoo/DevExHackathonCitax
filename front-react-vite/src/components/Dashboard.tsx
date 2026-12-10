@@ -7,7 +7,7 @@ import type {
   Proposal,
   Vault,
 } from "../lib/api";
-import { computeVestedPreview, formatAdaCompact, shortHash } from "../lib/citaxProtocol";
+import { computeVestedPreview, formatAdaCompact, shortHash, statusLabel } from "../lib/citaxProtocol";
 import { fetchAddressBalanceLovelace } from "../lib/provider";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import {
@@ -22,6 +22,7 @@ import {
   IconSend,
   IconShield,
   IconStream,
+  IconVault,
   IconX,
 } from "./Icons";
 import { PreFlightSimulator } from "./PreFlightSimulator";
@@ -38,6 +39,7 @@ interface DashboardProps {
   onOpenAudit: (vaultId: string) => void;
   onOpenInbox: () => void;
   onOpenPayroll: () => void;
+  walletBar: React.ReactNode;
 }
 
 export function Dashboard({
@@ -52,6 +54,7 @@ export function Dashboard({
   onOpenAudit,
   onOpenInbox,
   onOpenPayroll,
+  walletBar,
 }: DashboardProps) {
   const fallbackBalanceAda = vault.kind === "smart_account" ? 1_250 : 28_400;
   const [liveBalance, setLiveBalance] = useState<{
@@ -135,105 +138,114 @@ export function Dashboard({
 
   return (
     <div className="stack-md">
-      {/* HERO WALLET CARD */}
-      <section className="hero-card">
-        <div className="hero-top">
-          <div className="select-wrap">
-            <select
-              className="vault-switcher-select"
-              aria-label="Seleccionar bóveda"
-              value={vault.id}
-              onChange={(e) => onSelectVault(e.target.value)}
-            >
-              {vaults.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-            <IconChevronDown size={14} className="select-icon" />
-          </div>
+      <header className="hero">
+        <div className="hero-art" aria-hidden="true">
+          <span className="outer-orbit" />
+          <span className="inner-orbit" />
+          <span className="light-orbit" />
+        </div>
 
-          <div className="row-wrap" style={{ gap: 6 }}>
-            <span className="pill cobalt">
-              {vault.kind === "treasury"
-                ? `Multisig ${vault.threshold}/${vault.members.length}`
-                : "Tarjeta 1/1"}
+        <div className="hero-top">
+          <span className="brand-group">
+            <span className="brand-mark">
+              <IconVault size={16} />
             </span>
+            <span className="brand-name">Citax Vault</span>
+          </span>
+          {walletBar}
+        </div>
+
+        <div className="hero-intro">
+          <h1>{vault.name}</h1>
+          <div className="row-wrap">
+            {vaults.length > 1 && (
+              <label className="switch-chip">
+                <span>Cambiar bóveda</span>
+                <IconChevronDown size={14} />
+                <select
+                  aria-label="Cambiar de bóveda"
+                  value={vault.id}
+                  onChange={(e) => onSelectVault(e.target.value)}
+                >
+                  {vaults.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               className="icon-circle-btn"
               onClick={() => void refreshOnChainBalance()}
               disabled={loadingBalance}
-              title="Actualizar saldo"
-              aria-label="Actualizar saldo"
+              aria-label="Actualizar saldo on-chain"
+              title="Actualizar saldo on-chain"
             >
-              <IconRefresh size={13} />
+              <IconRefresh size={16} />
             </button>
           </div>
         </div>
 
         <div className="balance-block">
-          <span className="balance-label">Saldo disponible</span>
-          <div className="balance-amount">
-            {formatAdaCompact(BigInt(Math.round(effectiveBalanceAda * 1_000_000)))}
-          </div>
-          <div className="balance-sub">
+          <span className="balance-label">
+            {currentLive ? `Saldo on-chain · ${currentLive.utxoCount} UTxO` : "Saldo disponible"}
+          </span>
+          <strong className="balance-amount" title={formatAdaCompact(BigInt(Math.round(effectiveBalanceAda * 1_000_000)))}>
+            {effectiveBalanceAda.toLocaleString("en-US", { maximumFractionDigits: 2 })} <small>ADA</small>
+          </strong>
+          <button type="button" className="hero-address" onClick={() => void copyAddress()}>
             <span className="mono">{shortHash(vault.wallet_address, 12, 8)}</span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ padding: "2px 6px" }}
-              onClick={() => void copyAddress()}
-            >
-              <IconCopy size={12} />
-              {copiedAddr ? "Copiada" : "Copiar"}
-            </button>
+            <IconCopy size={13} />
+            <span>{copiedAddr ? "Copiada" : "Copiar"}</span>
+          </button>
+        </div>
+
+        <div className="hero-footer">
+          <div className="hero-activity">
+            <span className="count-pill">
+              {vault.kind === "treasury"
+                ? `Firma ${vault.threshold} de ${vault.members.length}`
+                : "Tarjeta 1 de 1"}
+            </span>
+            <span className="hero-hint">{vault.network}</span>
           </div>
-        </div>
-
-        {/* 4 Virtual Wallet Quick Actions */}
-        <div className="quick-actions">
-          <button
-            type="button"
-            className="quick-btn primary-action"
-            onClick={() => setShowSendSheet(true)}
-          >
-            <span className="quick-icon">
-              <IconSend size={16} />
-            </span>
-            <span>Enviar</span>
-          </button>
-
-          <button
-            type="button"
-            className="quick-btn"
-            onClick={() => {
-              setDepositNote("");
-              setShowDepositSheet(true);
-            }}
-          >
-            <span className="quick-icon">
-              <IconArrowDown size={16} />
-            </span>
-            <span>Depositar</span>
-          </button>
-
-          <button type="button" className="quick-btn" onClick={onOpenPayroll}>
-            <span className="quick-icon">
-              <IconStream size={16} />
-            </span>
-            <span>Pagos</span>
-          </button>
-
-          <button type="button" className="quick-btn" onClick={() => onOpenAudit(vault.id)}>
-            <span className="quick-icon">
-              <IconAudit size={16} />
-            </span>
-            <span>Auditar</span>
+          <button type="button" className="hero-link" onClick={() => onOpenAudit(vault.id)}>
+            <IconAudit size={17} />
+            Auditoría pública
+            <IconChevronRight size={16} />
           </button>
         </div>
-      </section>
+      </header>
+
+      <button type="button" className="primary-cta" onClick={() => setShowSendSheet(true)}>
+        <span className="cta-lead"><IconSend size={20} /></span>
+        Enviar desde la bóveda
+        <span className="cta-trail"><IconChevronRight size={18} /></span>
+      </button>
+
+      <div className="quick-actions">
+        <button
+          type="button"
+          className="quick-btn"
+          onClick={() => {
+            setDepositNote("");
+            setShowDepositSheet(true);
+          }}
+        >
+          <span className="quick-icon"><IconArrowDown size={16} /></span>
+          <span className="quick-label">Depositar</span>
+        </button>
+        <button type="button" className="quick-btn" onClick={onOpenPayroll}>
+          <span className="quick-icon"><IconStream size={16} /></span>
+          <span className="quick-label">Nómina</span>
+        </button>
+        <button type="button" className="quick-btn" onClick={onOpenInbox}>
+          <span className="quick-icon"><IconPullRequest size={16} /></span>
+          <span className="quick-label">Firmas</span>
+        </button>
+      </div>
 
       {/* PENDING MULTISIG ACTION BANNER */}
       {pendingProposals.length > 0 && (
@@ -260,9 +272,9 @@ export function Dashboard({
       {/* CLEAN RECENT ACTIVITY LIST */}
       <section className="section-card">
         <div className="section-card-head">
-          <span className="section-card-title">Actividad y compromisos</span>
+          <h2 className="section-card-title">Movimientos recientes</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenPayroll}>
-            Ver todo
+            Ver todos <IconChevronRight size={15} />
           </button>
         </div>
 
@@ -297,7 +309,7 @@ export function Dashboard({
                 <div className="row-right">
                   <strong className="tabular">{formatAdaCompact(p.amount_lovelace)}</strong>
                   <span className={`pill ${p.status === "ready" || p.status === "submitted" ? "ok" : "cobalt"}`}>
-                    {p.status}
+                    {statusLabel(p.status)}
                   </span>
                 </div>
               </div>
@@ -329,7 +341,7 @@ export function Dashboard({
                   </div>
                   <div className="row-right">
                     <strong className="tabular">{formatAdaCompact(s.total_lovelace)}</strong>
-                    <span className="pill">{s.status}</span>
+                    <span className="pill">{statusLabel(s.status)}</span>
                   </div>
                 </div>
               );
@@ -357,7 +369,7 @@ export function Dashboard({
                 </div>
                 <div className="row-right">
                   <strong className="tabular">{formatAdaCompact(e.amount_lovelace)}</strong>
-                  <span className="pill">{e.status}</span>
+                  <span className="pill">{statusLabel(e.status)}</span>
                 </div>
               </div>
             ))}
@@ -457,7 +469,7 @@ export function Dashboard({
         >
           <form className="sheet-card" onSubmit={handleDepositSubmit}>
             <div className="row-between">
-              <h2 style={{ fontSize: 18 }}>Depositar en {vault.name}</h2>
+              <h2>Depositar en {vault.name}</h2>
               <button
                 type="button"
                 className="icon-circle-btn"

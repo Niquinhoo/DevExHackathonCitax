@@ -12,8 +12,7 @@ import {
   computeVestedPreview,
   formatAdaCompact,
   formatDateTime,
-  shortHash,
-} from "../lib/citaxProtocol";
+  shortHash, statusLabel } from "../lib/citaxProtocol";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import { IconCheck, IconChevronDown, IconExternal, IconPlus, IconX } from "./Icons";
 
@@ -212,7 +211,7 @@ export function PayrollEscrow({
                       <span className="field-hint tabular">
                         {preview.progressPct.toFixed(1)}% liberado
                       </span>
-                      <span className="pill">{s.status}</span>
+                      <span className="pill">{statusLabel(s.status)}</span>
                     </div>
                   </div>
 
@@ -281,7 +280,7 @@ export function PayrollEscrow({
                         {formatAdaCompact(payout)}
                       </strong>
                       <span className={`pill ${e.status === "approved" ? "ok" : "cobalt"}`}>
-                        {e.status}
+                        {statusLabel(e.status)}
                       </span>
                     </div>
                   </div>
@@ -364,7 +363,7 @@ export function PayrollEscrow({
           {subTab === "payroll" ? (
             <form className="sheet-card" onSubmit={handleNewStream}>
               <div className="row-between">
-                <h2 style={{ fontSize: 18 }}>Nueva nómina (Vesting)</h2>
+                <h2>Nueva nómina (Vesting)</h2>
                 <button
                   type="button"
                   className="icon-circle-btn"
@@ -432,7 +431,7 @@ export function PayrollEscrow({
           ) : (
             <form className="sheet-card" onSubmit={handleNewEscrow}>
               <div className="row-between">
-                <h2 style={{ fontSize: 18 }}>Nuevo hito en Escrow</h2>
+                <h2>Nuevo hito en Escrow</h2>
                 <button
                   type="button"
                   className="icon-circle-btn"

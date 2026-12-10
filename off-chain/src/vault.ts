@@ -77,8 +77,8 @@ import {
 
 /** Default multisig coordination window (spec §5.4). */
 export const DEFAULT_SPEND_TTL_MS = 30 * 60 * 1000;
-/** Floor kept in the vault continuation (NFT + inline datum need min-UTxO). */
-export const MIN_VAULT_LOVELACE = 2_000_000n;
+/** Floor kept in the vault continuation (NFT + inline datum with up to 6 spenders needs ~2.05 ADA min-UTxO). */
+export const MIN_VAULT_LOVELACE = 3_000_000n;
 
 /** Optional built-in spending rules (Operating Smart Accounts, spec §6 #6). */
 export type VaultRules = {
@@ -337,15 +337,31 @@ export async function createVault(
     rules,
   };
   const scripts = vaultScripts(deployment, networkId);
-  const parts = walletMintParts({
+  const initialDatum = walletDatumFor(scripts, {});
+  const baseMintParts = walletMintParts({
     script: scripts.wallet,
     walletTokenName: deployment.walletTokenName,
     seedUtxo: toMeshUtxo(seed),
-    datum: walletDatumFor(scripts, {}),
+    datum: initialDatum,
     admin: { kind: "key", hash: deployment.adminKeyHash },
     registerScripts: scripts.rules.map((r) => r.script),
     networkId: networkId as 0 | 1,
   });
+  // @contracts-library/meshjs v0.2.0 hardcodes 1.5 ADA on walletMintParts's wallet
+  // output, which is below Cardano's min-UTxO (~2.05 ADA) when all 5 AI Agent
+  // guardrails + protocol_fee_guard are stored inline in WalletDatum.
+  const parts: PartEntry[] = [
+    ...baseMintParts.slice(0, -1),
+    output({
+      label: "wallet",
+      address: scripts.address,
+      value: {
+        lovelace: MIN_VAULT_LOVELACE,
+        [scripts.walletPolicy + deployment.walletTokenName]: 1n,
+      },
+      datum: { type: "inline", data: walletDatumToData(initialDatum) },
+    }),
+  ];
   return { built: await builder.build(parts, { payer: input.wallet }), deployment };
 }
 

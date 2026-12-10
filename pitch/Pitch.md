@@ -53,7 +53,7 @@
     2. `milestone_escrow` (`spend`) — pluggable `Credential` (`payer` / `arbiter`), deadline enforcement, and **pause-immune `Refund` escape hatch**.
 - **Security & Testing:**
   - **22 Aiken unit & adversarial tests** (double satisfaction with `FeeTag` / `EscrowPayoutTag`, fake Settings NFT, unauthorized rule deregistration during `Spend`, wrong validity bound, excessive fee cap).
-  - **17 off-chain Vitest tests + full Yaci DevKit E2E test** + Rust coordinator tests + GitHub Actions CI.
+  - **21 off-chain Vitest tests + full Yaci DevKit E2E test** + Rust coordinator tests + GitHub Actions CI.
 
 ---
 
@@ -111,5 +111,5 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 
 ## Material Checklist
 - [ ] Export `pitch/Pitch.pdf` in English from this script
-- [ ] Attach live Preprod script addresses & tx hashes (after `T-3.4`)
+- [x] Attach live Preprod script addresses & tx hashes (`T-3.4` completed — see `README.md` and `off-chain/deployments/preprod.json`)
 - [ ] Record 90-second backup demo video on Preprod

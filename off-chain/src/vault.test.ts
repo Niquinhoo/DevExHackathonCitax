@@ -6,9 +6,13 @@ import { hasBundledBlueprint } from "./blueprint.js";
 import { settingsRefFor } from "./protocol-settings.js";
 import {
   advanceSpenderStates,
+  assertInlineRulesBudget,
   buildAiAgentCardRules,
+  buildInlineAiAgentCardRules,
+  countExtraRules,
   decodeVaultState,
   MAX_BATCH_RECIPIENTS,
+  MAX_INLINE_EXTRA_RULES,
   prepareBatchPayouts,
   type BatchPayoutItem,
   type VaultDeployment,
@@ -166,6 +170,27 @@ describe("buildAiAgentCardRules (Agentic Smart Account preset)", () => {
       allowList: [vendor],
       feeCap: 1_500_000,
     });
+  });
+
+  it("builds the L1-safe inline AI Agent profile (<= 2 extra rules + feeGuard < 16KB) and guards budget", () => {
+    const inline = buildInlineAiAgentCardRules({
+      maxPerTxLovelace: 25_000_000,
+      allowedVendors: [vendor, vendor],
+    });
+    expect(inline).toEqual({
+      spendingLimit: 25_000_000,
+      allowList: [vendor],
+    });
+    expect(countExtraRules(inline)).toBe(MAX_INLINE_EXTRA_RULES);
+    expect(() => assertInlineRulesBudget(inline)).not.toThrow();
+
+    const full5 = buildAiAgentCardRules({
+      maxPerTxLovelace: 20_000_000,
+      periodBudgetLovelace: 100_000_000,
+      allowedVendors: [vendor],
+    });
+    expect(countExtraRules(full5)).toBe(5);
+    expect(() => assertInlineRulesBudget(full5)).toThrow(/16,384/);
   });
 
   it("rejects unsafe AI Agent card configurations", () => {

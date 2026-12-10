@@ -16,10 +16,10 @@ import {
   settingsRefFor,
 } from "./protocol-settings.js";
 import {
-  buildAiAgentCardRules,
   buildBatchFundPayrollFromVaultTx,
   buildFundEscrowFromVaultTx,
   buildFundPayrollFromVaultTx,
+  buildInlineAiAgentCardRules,
   buildVaultSpendTx,
   createVault,
   createVaultSettings,
@@ -193,18 +193,14 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
       // Fees: payroll + batch payroll + escrow fund (vault) + escrow approval.
       expect(await balance(provider, await addr(collector))).toBe(4n * 1_500_000n);
 
-      // 6b. Agentic Smart Account (AI Agent Card 1-of-1 with 5 on-chain guardrails).
+      // 6b. Agentic Smart Account (AI Agent Card 1-of-1, L1-safe inline profile ~13.8KB < 16KB).
       const agentKey = await key(agent);
       const agentAddr = await addr(agent);
       const vendorAddr = await addr(vendor);
       const attackerAddr = await addr(attacker);
-      const agentRules = buildAiAgentCardRules({
+      const agentRules = buildInlineAiAgentCardRules({
         maxPerTxLovelace: 25_000_000,
-        periodBudgetLovelace: 40_000_000,
-        periodMs: 86_400_000,
-        cooldownMs: 5_000,
         allowedVendors: [vendorAddr, agentAddr],
-        maxNetworkFeeLovelace: 2_000_000,
       });
       const agentCfg = await createVaultSettings(input, { members: [agentKey], threshold: 1 });
       await send(agentCfg.built);
@@ -220,27 +216,26 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
       const okAgentSpend = await buildVaultSpendTx(
         agentInput,
         { address: vendorAddr, lovelace: 10n * ADA },
-        { signers: [agentKey], ttlMs: 4_000 },
+        { signers: [agentKey], ttlMs: TTL },
       );
       await send(okAgentSpend.built, agent);
       expect(await balance(provider, vendorAddr)).toBe(10n * ADA);
 
-      // Exceeding per-tx cap (30 ADA > 25 ADA) -> rejected before/on-chain!
+      // Exceeding per-tx cap (30 ADA > 25 ADA) -> rejected!
       await expect(
         buildVaultSpendTx(
           agentInput,
           { address: vendorAddr, lovelace: 30n * ADA },
-          { signers: [agentKey], ttlMs: 4_000 },
+          { signers: [agentKey], ttlMs: TTL },
         ),
-      ).rejects.toThrow(/limit|window/i);
+      ).rejects.toThrow(/limit/i);
 
-      // Wait for 5s cooldown, then attempt paying unapproved attacker -> rejected on-chain by Plutus!
-      await waitUntil(provider, (await chainTime(provider)) + 6_000);
+      // Attempting to pay unapproved attacker -> rejected on-chain by Plutus full_recipient_allow_list!
       await expect(
         buildVaultSpendTx(
           agentInput,
           { address: attackerAddr, lovelace: 5n * ADA },
-          { signers: [agentKey], ttlMs: 4_000 },
+          { signers: [agentKey], ttlMs: TTL },
         ),
       ).rejects.toThrow();
 

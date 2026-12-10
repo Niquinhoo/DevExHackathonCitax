@@ -317,6 +317,7 @@ export async function createVault(
   if (!seed) throw new Error("No UTxOs found in wallet");
 
   const rules = { ...(opts.rules ?? {}) };
+  assertInlineRulesBudget(rules);
   if (rules.allowList) {
     const settingsUtxo = await findSettingsUtxo(input.provider, input.protocol);
     if (!settingsUtxo) throw new Error("ProtocolSettings UTxO not found");
@@ -635,8 +636,64 @@ export type AiAgentCardConfig = {
 };
 
 /**
- * Validate and build on-chain `VaultRules` for an Agentic Smart Account
- * (AI Agent Budget Card, spec §5.9).
+ * Cardano L1 max tx size is 16,384 bytes. Without CIP-33 reference scripts,
+ * registering Smart Wallet + `protocol_fee_guard` + at most 2 extra withdraw-0
+ * rules inline stays safely under the limit (~13.8 KB, verified on Preprod).
+ */
+export const MAX_INLINE_EXTRA_RULES = 2;
+
+/** Count how many optional built-in withdraw-0 rules are enabled in `rules`. */
+export function countExtraRules(rules: VaultRules): number {
+  let n = 0;
+  if (rules.spendingLimit !== undefined) n++;
+  if (rules.periodLimit !== undefined) n++;
+  if (rules.window !== undefined) n++;
+  if (rules.allowList !== undefined) n++;
+  if (rules.feeCap !== undefined) n++;
+  return n;
+}
+
+/**
+ * Guard against Cardano L1 `TX_TOO_LARGE` (>16,384 bytes) when registering
+ * scripts inline (without CIP-33 reference scripts).
+ */
+export function assertInlineRulesBudget(rules: VaultRules): void {
+  const count = countExtraRules(rules);
+  if (count > MAX_INLINE_EXTRA_RULES) {
+    throw new Error(
+      `Inline vault registration supports at most ${MAX_INLINE_EXTRA_RULES} extra rules + protocol_fee_guard ` +
+        `(got ${count}, which exceeds Cardano's 16,384-byte max tx size without CIP-33 reference scripts). ` +
+        `Use buildInlineAiAgentCardRules() for the L1-safe profile.`,
+    );
+  }
+}
+
+export type InlineAiAgentCardConfig = {
+  /** Max lovelace an AI agent can spend in a single tx (strictly below). */
+  maxPerTxLovelace: number;
+  /** Pre-approved vendor/API bech32 addresses the agent is allowed to pay. */
+  allowedVendors: string[];
+};
+
+/**
+ * L1-safe inline profile (`~13.8 KB < 16,384 B`, verified live on Preprod):
+ * `lovelace_spending_limit` + `full_recipient_allow_list` + `protocol_fee_guard`.
+ */
+export function buildInlineAiAgentCardRules(cfg: InlineAiAgentCardConfig): VaultRules {
+  if (cfg.maxPerTxLovelace <= 0) throw new Error("AI Agent maxPerTxLovelace must be > 0");
+  if (cfg.allowedVendors.length === 0) {
+    throw new Error("AI Agent card requires at least 1 allowed vendor address");
+  }
+  return {
+    spendingLimit: cfg.maxPerTxLovelace,
+    allowList: [...new Set(cfg.allowedVendors)],
+  };
+}
+
+/**
+ * Validate and build full 5-rule `VaultRules` for an Agentic Smart Account
+ * (requires CIP-33 reference scripts on L1; for inline registration use
+ * `buildInlineAiAgentCardRules`).
  */
 export function buildAiAgentCardRules(cfg: AiAgentCardConfig): VaultRules {
   if (cfg.maxPerTxLovelace <= 0) throw new Error("AI Agent maxPerTxLovelace must be > 0");

@@ -95,6 +95,23 @@ pub enum ProposalStatus {
     Expired,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchRecipientKind {
+    Direct,
+    Payroll,
+    Escrow,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchRecipient {
+    pub address: String,
+    #[serde(default)]
+    pub alias: String,
+    pub amount_lovelace: u64,
+    pub kind: BatchRecipientKind,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Proposal {
     pub id: String,
@@ -105,6 +122,9 @@ pub struct Proposal {
     pub amount_lovelace: u64,
     #[serde(default)]
     pub fee_lovelace: u64,
+    /// Optional breakdown for atomic multi-recipient batch proposals (up to 25).
+    #[serde(default)]
+    pub recipients: Vec<BatchRecipient>,
     pub tx_cbor: String,
     #[serde(default)]
     pub tx_hash: Option<String>,
@@ -126,6 +146,8 @@ pub struct CreateProposalRequest {
     pub amount_lovelace: u64,
     #[serde(default)]
     pub fee_lovelace: u64,
+    #[serde(default)]
+    pub recipients: Vec<BatchRecipient>,
     pub tx_cbor: String,
     #[serde(default)]
     pub signer_key_hash: Option<String>,
@@ -300,4 +322,34 @@ pub struct CreatePushSubscriptionRequest {
 #[derive(Debug, Deserialize)]
 pub struct DeletePushSubscriptionRequest {
     pub endpoint: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AgentSimulateRequest {
+    pub recipient: String,
+    pub amount_lovelace: u64,
+    #[serde(default)]
+    pub estimated_network_fee_lovelace: Option<u64>,
+    #[serde(default)]
+    pub simulated_spent_in_period_lovelace: Option<u64>,
+    #[serde(default)]
+    pub simulated_last_spend_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PolicyCheckResult {
+    pub rule: String,
+    pub passed: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AgentSimulateResponse {
+    pub vault_id: String,
+    pub allowed: bool,
+    pub summary: String,
+    pub requested_lovelace: u64,
+    pub protocol_fee_lovelace: u64,
+    pub total_outflow_lovelace: u64,
+    pub checks: Vec<PolicyCheckResult>,
 }

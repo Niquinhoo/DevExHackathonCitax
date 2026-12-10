@@ -9,11 +9,12 @@ use axum::{
     Json, Router,
 };
 use models::{
-    AuditResponse, AuditSummary, CreateEscrowRequest, CreateProposalRequest,
-    CreatePushSubscriptionRequest, CreateStreamRequest, CreateVaultRequest,
-    DeletePushSubscriptionRequest, EscrowStatus, MilestoneEscrow, PayrollStream, Proposal,
-    ProposalStatus, PushSubscription, SignProposalRequest, StreamStatus, SubmitProposalRequest,
-    UpdateEscrowRequest, UpdateStreamRequest, Vault,
+    AgentSimulateRequest, AgentSimulateResponse, AuditResponse, AuditSummary, BatchRecipient,
+    CreateEscrowRequest, CreateProposalRequest, CreatePushSubscriptionRequest, CreateStreamRequest,
+    CreateVaultRequest, DeletePushSubscriptionRequest, EscrowStatus, MilestoneEscrow,
+    PayrollStream, PolicyCheckResult, Proposal, ProposalStatus, PushSubscription,
+    SignProposalRequest, StreamStatus, SubmitProposalRequest, UpdateEscrowRequest,
+    UpdateStreamRequest, Vault,
 };
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
@@ -23,6 +24,9 @@ use store::{is_valid_hex, now_ms, refresh_proposal_expiry, AppState};
 use tower_http::cors::CorsLayer;
 
 const DEFAULT_PROPOSAL_TTL_MS: i64 = 30 * 60 * 1000; // 30 minutes for M-of-N signing
+const MAX_BATCH_RECIPIENTS: usize = 25;
+const DEFAULT_PROTOCOL_FEE_BPS: u64 = 50;
+const MIN_PROTOCOL_FEE_LOVELACE: u64 = 1_500_000;
 
 #[derive(Serialize)]
 struct ErrorBody {
@@ -315,6 +319,46 @@ async fn create_proposal(
         ProposalStatus::Pending
     };
 
+    let mut recipients: Vec<BatchRecipient> = Vec::with_capacity(req.recipients.len());
+    if !req.recipients.is_empty() {
+        if req.recipients.len() > MAX_BATCH_RECIPIENTS {
+            return Err(ApiError::bad_request(format!(
+                "Un lote admite como máximo {MAX_BATCH_RECIPIENTS} destinatarios por transacción"
+            )));
+        }
+        let mut sum: u64 = 0;
+        for (idx, item) in req.recipients.into_iter().enumerate() {
+            let addr = item.address.trim().to_string();
+            if addr.is_empty() {
+                return Err(ApiError::bad_request(format!(
+                    "Destinatario #{} del lote no tiene dirección",
+                    idx + 1
+                )));
+            }
+            if item.amount_lovelace == 0 {
+                return Err(ApiError::bad_request(format!(
+                    "Destinatario #{} del lote debe tener monto > 0",
+                    idx + 1
+                )));
+            }
+            sum = sum
+                .checked_add(item.amount_lovelace)
+                .ok_or_else(|| ApiError::bad_request("Overflow en la suma del lote"))?;
+            recipients.push(BatchRecipient {
+                address: addr,
+                alias: item.alias.trim().to_string(),
+                amount_lovelace: item.amount_lovelace,
+                kind: item.kind,
+            });
+        }
+        if sum != req.amount_lovelace {
+            return Err(ApiError::bad_request(format!(
+                "La suma de recipients ({sum}) debe coincidir con amount_lovelace ({})",
+                req.amount_lovelace
+            )));
+        }
+    }
+
     let proposal = Proposal {
         id: state.next_id("prop"),
         vault_id,
@@ -323,6 +367,7 @@ async fn create_proposal(
         recipient: req.recipient.trim().to_string(),
         amount_lovelace: req.amount_lovelace,
         fee_lovelace: req.fee_lovelace,
+        recipients,
         tx_cbor: req.tx_cbor.trim().to_lowercase(),
         tx_hash: None,
         threshold: vault.threshold,
@@ -815,6 +860,190 @@ async fn unsubscribe_push(
     Ok(Json(serde_json::json!({ "removed": removed })))
 }
 
+// --- AI Agent Sandbox (Smart Account Guardrail Simulator) ---
+
+/// Fixed-point protocol fee matching `off-chain/src/vault.ts::vaultFeeFor` and
+/// `on-chain/validators/protocol_fee_guard.ak`: fee on `(payout + fee)`.
+fn compute_vault_protocol_fee(payout_lovelace: u64, fee_bps: u64) -> u64 {
+    if fee_bps == 0 || payout_lovelace == 0 {
+        return 0;
+    }
+    let denom = 10_000u128.saturating_sub(fee_bps as u128).max(1);
+    let raw = ((payout_lovelace as u128) * (fee_bps as u128)) / denom;
+    let mut fee = (raw as u64).max(MIN_PROTOCOL_FEE_LOVELACE);
+    // Ensure `fee * 10_000 >= (payout + fee) * fee_bps` (handles integer division rounding)
+    while ((fee as u128) * 10_000) < ((payout_lovelace as u128 + fee as u128) * (fee_bps as u128)) {
+        fee += 1;
+    }
+    fee
+}
+
+async fn simulate_agent_spend(
+    State(state): State<Arc<AppState>>,
+    Path(vault_id): Path<String>,
+    Json(req): Json<AgentSimulateRequest>,
+) -> Result<Json<AgentSimulateResponse>, ApiError> {
+    let recipient = req.recipient.trim().to_string();
+    if recipient.is_empty() {
+        return Err(ApiError::bad_request("El campo 'recipient' es obligatorio"));
+    }
+    if req.amount_lovelace == 0 {
+        return Err(ApiError::bad_request("amount_lovelace debe ser > 0"));
+    }
+
+    let now = now_ms();
+    let data = state
+        .data
+        .read()
+        .map_err(|_| ApiError::internal("state lock poisoned"))?;
+
+    let vault = data
+        .vaults
+        .iter()
+        .find(|v| v.id == vault_id)
+        .cloned()
+        .ok_or_else(|| ApiError::not_found(format!("Vault '{vault_id}' no encontrada")))?;
+
+    let fee_bps = vault
+        .rules
+        .protocol_fee_bps
+        .map(|b| b as u64)
+        .unwrap_or(DEFAULT_PROTOCOL_FEE_BPS);
+    let protocol_fee_lovelace = compute_vault_protocol_fee(req.amount_lovelace, fee_bps);
+    let total_outflow_lovelace = req.amount_lovelace.saturating_add(protocol_fee_lovelace);
+    let est_net_fee = req.estimated_network_fee_lovelace.unwrap_or(450_000);
+
+    let mut checks = Vec::new();
+
+    // 1. Per-tx spending limit (strictly below `bound`, matching lovelace_spending_limit_logic.ak)
+    if let Some(limit) = vault.rules.per_tx_limit_lovelace {
+        let passed = total_outflow_lovelace < limit;
+        checks.push(PolicyCheckResult {
+            rule: "lovelace_spending_limit".into(),
+            passed,
+            detail: if passed {
+                format!("Outflow {total_outflow_lovelace} < tope por tx {limit} lovelace")
+            } else {
+                format!("Bloqueado on-chain: outflow {total_outflow_lovelace} >= tope por tx {limit} lovelace")
+            },
+        });
+    }
+
+    // 2. Rolling period limit
+    if let Some(period_limit) = vault.rules.period_limit_lovelace {
+        let period_ms = vault.rules.period_ms.unwrap_or(86_400_000) as i64;
+        let already_spent = req.simulated_spent_in_period_lovelace.unwrap_or_else(|| {
+            data.proposals
+                .iter()
+                .filter(|p| {
+                    p.vault_id == vault_id
+                        && p.status == ProposalStatus::Submitted
+                        && (now - p.updated_at_ms) < period_ms
+                })
+                .map(|p| p.amount_lovelace.saturating_add(p.fee_lovelace))
+                .sum()
+        });
+        let projected = already_spent.saturating_add(total_outflow_lovelace);
+        let passed = projected <= period_limit;
+        checks.push(PolicyCheckResult {
+            rule: "lovelace_spending_period_limit".into(),
+            passed,
+            detail: if passed {
+                format!("Acumulado en período {projected} <= tope {period_limit} lovelace")
+            } else {
+                format!("Bloqueado on-chain: acumulado {projected} supera presupuesto del período ({period_limit} lovelace)")
+            },
+        });
+    }
+
+    // 3. Cooldown / spending window
+    if let Some(cooldown_ms) = vault.rules.cooldown_ms {
+        let last_spend = req.simulated_last_spend_at_ms.or_else(|| {
+            data.proposals
+                .iter()
+                .filter(|p| p.vault_id == vault_id && p.status == ProposalStatus::Submitted)
+                .map(|p| p.updated_at_ms)
+                .max()
+        });
+        let passed = match last_spend {
+            None => true,
+            Some(ts) => now.saturating_sub(ts) >= cooldown_ms as i64,
+        };
+        checks.push(PolicyCheckResult {
+            rule: "spending_window".into(),
+            passed,
+            detail: if passed {
+                format!("Cooldown de {cooldown_ms} ms cumplido")
+            } else {
+                format!("Bloqueado on-chain: ventana de enfriamiento de {cooldown_ms} ms aún activa (anti-loop)")
+            },
+        });
+    }
+
+    // 4. Recipient allowlist
+    if !vault.rules.allow_list.is_empty() {
+        let passed = vault.rules.allow_list.iter().any(|a| a == &recipient);
+        checks.push(PolicyCheckResult {
+            rule: "full_recipient_allow_list".into(),
+            passed,
+            detail: if passed {
+                format!("Proveedor '{recipient}' aprobado en allowlist")
+            } else {
+                format!("Bloqueado on-chain: '{recipient}' no está en la allowlist de proveedores aprobados")
+            },
+        });
+    }
+
+    // 5. Network fee cap
+    if let Some(max_fee) = vault.rules.fee_cap_lovelace {
+        let passed = est_net_fee <= max_fee;
+        checks.push(PolicyCheckResult {
+            rule: "fee_cap".into(),
+            passed,
+            detail: if passed {
+                format!("Fee de red estimado {est_net_fee} <= tope {max_fee} lovelace")
+            } else {
+                format!("Bloqueado on-chain: fee de red {est_net_fee} supera tope {max_fee} lovelace")
+            },
+        });
+    }
+
+    // 6. Protocol fee guard (always active on Citax Vault)
+    checks.push(PolicyCheckResult {
+        rule: "protocol_fee_guard".into(),
+        passed: fee_bps <= 500,
+        detail: format!("Fee de protocolo {fee_bps} bps -> {protocol_fee_lovelace} lovelace con FeeTag"),
+    });
+
+    let allowed = checks.iter().all(|c| c.passed);
+    let summary = if allowed {
+        format!(
+            "Pago de agente IA APROBADO por los {} guardrails on-chain.",
+            checks.len()
+        )
+    } else {
+        let failed: Vec<&str> = checks
+            .iter()
+            .filter(|c| !c.passed)
+            .map(|c| c.rule.as_str())
+            .collect();
+        format!(
+            "Pago de agente IA BLOQUEADO on-chain por: {}",
+            failed.join(", ")
+        )
+    };
+
+    Ok(Json(AgentSimulateResponse {
+        vault_id,
+        allowed,
+        summary,
+        requested_lovelace: req.amount_lovelace,
+        protocol_fee_lovelace,
+        total_outflow_lovelace,
+        checks,
+    }))
+}
+
 pub fn build_router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/health", get(health))
@@ -824,6 +1053,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/vaults/{id}/proposals",
             get(list_vault_proposals).post(create_proposal),
         )
+        .route("/vaults/{id}/agent-simulate", post(simulate_agent_spend))
         .route("/proposals/{id}", get(get_proposal))
         .route("/proposals/{id}/sign", post(sign_proposal))
         .route("/proposals/{id}/submitted", post(mark_proposal_submitted))
@@ -1174,5 +1404,153 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(del["removed"], 1);
+    }
+
+    #[tokio::test]
+    async fn batch_proposal_validates_sum_and_max_recipients() {
+        let app = build_router(Arc::new(AppState::in_memory("preprod")));
+        let (st, _) = send_json(&app, Method::POST, "/vaults", Some(sample_vault_payload())).await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        // 10 employees, 10 ADA each = 100 ADA total (100_000_000 lovelace)
+        let recipients: Vec<_> = (1..=10)
+            .map(|i| {
+                json!({
+                    "address": format!("addr_test1emp{i}"),
+                    "alias": format!("Dev {i}"),
+                    "amount_lovelace": 10_000_000,
+                    "kind": "payroll"
+                })
+            })
+            .collect();
+
+        let (st, created) = send_json(
+            &app,
+            Method::POST,
+            "/vaults/vault-citax-1/proposals",
+            Some(json!({
+                "kind": "payroll",
+                "description": "Nómina batch 10 empleados (1 sola firma)",
+                "recipient": "batch:10",
+                "amount_lovelace": 100_000_000,
+                "fee_lovelace": 1_500_000,
+                "recipients": recipients,
+                "tx_cbor": "84a400",
+                "signer_key_hash": "aaaa1111"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+        assert_eq!(created["recipients"].as_array().unwrap().len(), 10);
+
+        // Mismatched total must fail 400
+        let (st, _) = send_json(
+            &app,
+            Method::POST,
+            "/vaults/vault-citax-1/proposals",
+            Some(json!({
+                "kind": "payroll",
+                "description": "Bad sum",
+                "recipient": "batch:1",
+                "amount_lovelace": 99_000_000,
+                "recipients": [{ "address": "addr_test1emp1", "amount_lovelace": 10_000_000, "kind": "direct" }],
+                "tx_cbor": "84a400"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        // > 25 recipients must fail 400
+        let too_many: Vec<_> = (1..=26)
+            .map(|i| json!({ "address": format!("addr_test1e{i}"), "amount_lovelace": 1_000_000, "kind": "direct" }))
+            .collect();
+        let (st, _) = send_json(
+            &app,
+            Method::POST,
+            "/vaults/vault-citax-1/proposals",
+            Some(json!({
+                "kind": "spend",
+                "description": "Too many",
+                "recipient": "batch:26",
+                "amount_lovelace": 26_000_000,
+                "recipients": too_many,
+                "tx_cbor": "84a400"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn agent_sandbox_enforces_smart_account_guardrails() {
+        let app = build_router(Arc::new(AppState::in_memory("preprod")));
+        let (st, _) = send_json(
+            &app,
+            Method::POST,
+            "/vaults",
+            Some(json!({
+                "id": "agent-card-1",
+                "name": "Citax AI Bot Card",
+                "kind": "smart_account",
+                "wallet_address": "addr_test1agentcard",
+                "wallet_policy": "d".repeat(56),
+                "settings_policy": "e".repeat(56),
+                "threshold": 1,
+                "members": [{ "alias": "Citax LLM Agent", "key_hash": "9999aaaa", "role": "operator" }],
+                "rules": {
+                    "per_tx_limit_lovelace": 25_000_000,
+                    "period_limit_lovelace": 50_000_000,
+                    "period_ms": 86_400_000,
+                    "cooldown_ms": 60_000,
+                    "allow_list": ["addr_test1approved_vendor"],
+                    "fee_cap_lovelace": 1_500_000,
+                    "protocol_fee_bps": 50
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        // 1) Valid payment within limits to approved vendor -> allowed: true
+        let (st, ok_res) = send_json(
+            &app,
+            Method::POST,
+            "/vaults/agent-card-1/agent-simulate",
+            Some(json!({
+                "recipient": "addr_test1approved_vendor",
+                "amount_lovelace": 10_000_000
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(ok_res["allowed"], true);
+        assert_eq!(ok_res["protocol_fee_lovelace"], 1_500_000);
+
+        // 2) Attack / prompt injection: unapproved vendor + exceeds per-tx cap + cooldown active -> allowed: false
+        let (st, blocked) = send_json(
+            &app,
+            Method::POST,
+            "/vaults/agent-card-1/agent-simulate",
+            Some(json!({
+                "recipient": "addr_test1attacker",
+                "amount_lovelace": 30_000_000,
+                "simulated_spent_in_period_lovelace": 40_000_000,
+                "simulated_last_spend_at_ms": now_ms() - 5_000
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(blocked["allowed"], false);
+        let failed_rules: Vec<&str> = blocked["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["passed"] == false)
+            .map(|c| c["rule"].as_str().unwrap())
+            .collect();
+        assert!(failed_rules.contains(&"lovelace_spending_limit"));
+        assert!(failed_rules.contains(&"lovelace_spending_period_limit"));
+        assert!(failed_rules.contains(&"spending_window"));
+        assert!(failed_rules.contains(&"full_recipient_allow_list"));
     }
 }

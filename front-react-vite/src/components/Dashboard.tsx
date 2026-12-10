@@ -59,12 +59,9 @@ export function Dashboard({
   onOpenPayroll,
   walletBar,
 }: DashboardProps) {
-  const fallbackBalanceAda = vault.kind === "smart_account" ? 1_250 : 28_400;
-  const [liveBalance, setLiveBalance] = useState<{
-    address: string;
-    lovelace: bigint;
-    utxoCount: number;
-  } | null>(null);
+  const [balancesByAddress, setBalancesByAddress] = useState<
+    Record<string, { lovelace: bigint; utxoCount: number } | { error: true }>
+  >({});
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [showSendSheet, setShowSendSheet] = useState(false);
   const [showDepositSheet, setShowDepositSheet] = useState(false);
@@ -93,13 +90,18 @@ export function Dashboard({
     setLoadingBalance(true);
     try {
       const res = await fetchAddressBalanceLovelace(vault.wallet_address);
-      setLiveBalance({
-        address: vault.wallet_address,
-        lovelace: res.lovelace,
-        utxoCount: res.utxos.length,
-      });
+      setBalancesByAddress((prev) => ({
+        ...prev,
+        [vault.wallet_address]: {
+          lovelace: res.lovelace,
+          utxoCount: res.utxos.length,
+        },
+      }));
     } catch {
-      setLiveBalance(null);
+      setBalancesByAddress((prev) => ({
+        ...prev,
+        [vault.wallet_address]: { error: true },
+      }));
     } finally {
       setLoadingBalance(false);
     }
@@ -111,25 +113,32 @@ export function Dashboard({
     fetchAddressBalanceLovelace(vault.wallet_address)
       .then((res) => {
         if (active) {
-          setLiveBalance({
-            address: vault.wallet_address,
-            lovelace: res.lovelace,
-            utxoCount: res.utxos.length,
-          });
+          setBalancesByAddress((prev) => ({
+            ...prev,
+            [vault.wallet_address]: {
+              lovelace: res.lovelace,
+              utxoCount: res.utxos.length,
+            },
+          }));
         }
       })
       .catch(() => {
-        if (active) setLiveBalance(null);
+        if (active) {
+          setBalancesByAddress((prev) => ({
+            ...prev,
+            [vault.wallet_address]: { error: true },
+          }));
+        }
       });
     return () => {
       active = false;
     };
   }, [vault.wallet_address]);
 
-  const currentLive = liveBalance?.address === vault.wallet_address ? liveBalance : null;
-  const effectiveBalanceAda = currentLive
-    ? Number(currentLive.lovelace) / 1_000_000
-    : fallbackBalanceAda;
+  const balanceEntry = balancesByAddress[vault.wallet_address];
+  const currentLive = balanceEntry && !("error" in balanceEntry) ? balanceEntry : null;
+  const balanceUnavailable = missingConfig().length > 0 || (balanceEntry !== undefined && "error" in balanceEntry);
+  const effectiveBalanceAda = currentLive ? Number(currentLive.lovelace) / 1_000_000 : 0;
 
   async function copyAddress() {
     await navigator.clipboard.writeText(vault.wallet_address).catch(() => {});
@@ -280,10 +289,20 @@ export function Dashboard({
 
         <div className="balance-block">
           <span className="balance-label">
-            {currentLive ? `Saldo on-chain · ${currentLive.utxoCount} UTxO` : "Saldo disponible"}
+            {currentLive
+              ? `Saldo on-chain · ${currentLive.utxoCount} UTxO`
+              : balanceUnavailable
+                ? "Sin conexión on-chain"
+                : `Consultando ${vault.network}…`}
           </span>
-          <strong className="balance-amount" title={formatAdaCompact(BigInt(Math.round(effectiveBalanceAda * 1_000_000)))}>
-            {effectiveBalanceAda.toLocaleString("en-US", { maximumFractionDigits: 2 })} <small>ADA</small>
+          <strong
+            className="balance-amount"
+            title={currentLive ? formatAdaCompact(currentLive.lovelace) : "Consultando saldo on-chain"}
+          >
+            {currentLive
+              ? effectiveBalanceAda.toLocaleString("en-US", { maximumFractionDigits: 2 })
+              : "—"}{" "}
+            <small>ADA</small>
           </strong>
           <button type="button" className="hero-address" onClick={() => void copyAddress()}>
             <span className="mono">{shortHash(vault.wallet_address, 12, 8)}</span>

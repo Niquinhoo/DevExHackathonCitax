@@ -314,7 +314,7 @@ export function Dashboard({
                   <div className="row-text">
                     <span className="row-title">{p.description}</span>
                     <span className="row-sub">
-                      Firmas {p.signed_by.length}/{p.threshold} · {p.kind}
+                      Firmas {p.signed_by.length}/{p.threshold} · {statusLabel(p.kind)}
                     </span>
                   </div>
                 </div>
@@ -438,7 +438,7 @@ export function Dashboard({
                     href={cardanoscanAddressUrl(vault.wallet_address)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ color: "#6AA8FF" }}
+                   
                   >
                     {shortHash(vault.wallet_address, 18, 10)} <IconExternal size={11} />
                   </a>

@@ -81,11 +81,12 @@
 .hero-intro { display: grid; gap: 12px; padding-top: 22px; }
 .hero-intro .row-wrap { gap: 8px; }
 .hero .hero-intro .icon-circle-btn { width: 40px; height: 40px; }
-.hero h1 { color: #FFF; font-size: 30px; line-height: 36px; letter-spacing: -1.2px; }
+.hero h1 { color: #FFF; font-size: 24px; line-height: 30px; letter-spacing: -0.8px; }
+@media (min-width: 481px) { .hero h1 { font-size: 28px; line-height: 34px; } }
 .hero-intro p { color: var(--hero-ink-soft); font-size: 13px; line-height: 19px; }
 
 .balance-block { display: flex; flex-direction: column; gap: 2px; margin-top: 22px; }
-.balance-label { color: var(--hero-ink-soft); font-size: 12px; font-weight: 600; }
+.balance-label { color: var(--hero-ink-soft); font-size: 13px; font-weight: 600; }
 .balance-amount {
   font-size: clamp(36px, 11vw, 48px);
   line-height: 1.25;
@@ -100,8 +101,8 @@
 
 .hero-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 18px; flex-wrap: wrap; }
 .hero-activity { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.count-pill { border-radius: 99px; padding: 8px 11px; background: #075C66; color: #72F5BE; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.hero-hint { color: var(--hero-ink-soft); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count-pill { border-radius: 99px; padding: 8px 12px; background: #075C66; color: #72F5BE; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hero-hint { color: var(--hero-ink-soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero-link {
   display: inline-flex;
   align-items: center;
@@ -126,7 +127,7 @@
   border: 0;
   background: none;
   color: var(--hero-ink-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* Vault switcher on the navy field */
@@ -205,7 +206,7 @@
   border-radius: 99px;
   background: var(--surface);
   color: var(--primary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   transition: background 0.14s, border-color 0.14s, transform 0.12s;
@@ -232,7 +233,7 @@
 }
 .action-banner:active { transform: scale(0.99); opacity: 0.85; }
 .action-banner .row-icon { background: var(--surface); }
-.action-banner .row-sub { white-space: normal; }
+.action-banner .row-sub { white-space: normal; color: #44526E; }
 
 /* ---------- Sections: heading on the ground, rows as white cards ---------- */
 .section-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -277,7 +278,7 @@
 .row-icon.cobalt { background: var(--primary-tint); color: var(--primary); }
 .row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .row-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 700; letter-spacing: -0.4px; color: var(--ink); }
-.row-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.row-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
 .row-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; text-align: right; }
 .row-right strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
@@ -311,7 +312,7 @@
 .kpi-strip > div + div { border-top: 1px solid var(--hairline); }
 .kpi-strip dt { color: var(--muted); font-size: 13px; font-weight: 600; }
 .kpi-strip dd { margin: 0; text-align: right; font-size: 18px; font-weight: 800; letter-spacing: -0.5px; }
-.kpi-strip .kpi-sub { grid-column: 1 / -1; text-align: left; color: var(--muted); font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.kpi-strip .kpi-sub { grid-column: 1 / -1; text-align: left; color: var(--muted); font-size: 13px; font-weight: 400; letter-spacing: 0; }
 
 /* ---------- Bottom sheet ---------- */
 .sheet-backdrop {
@@ -392,9 +393,9 @@
   font-size: 12px;
   font-weight: 600;
 }
-.code-body { padding: 10px 14px 14px; font-family: var(--font-mono); font-size: 12px; line-height: 1.6; word-break: break-all; }
+.code-body { padding: 10px 14px 14px; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; word-break: break-all; }
 .code-kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 10px; }
-.code-k { color: var(--muted); font-family: var(--font-sans); font-size: 12px; }
+.code-k { color: var(--muted); font-family: var(--font-sans); font-size: 13px; }
 .code-v { color: var(--ink); word-break: break-all; }
 .code-v a { color: var(--primary); }
 
@@ -408,7 +409,7 @@
   border-radius: 99px;
   background: var(--well);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -428,7 +429,7 @@
 .note-box.danger { background: var(--danger-tint); color: var(--danger); }
 
 /* Whether a sheet's action is a real transaction or the demo flow */
-.mode-line { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.mode-line { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .mode-line::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); transform: translateY(-1px); }
 .mode-line.live { color: var(--ok); }
 .mode-line.live::before { background: var(--ok); }
@@ -484,8 +485,8 @@
 
 /* ---------- Forms ---------- */
 .field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.field label { color: var(--muted); font-size: 12px; font-weight: 700; }
-.field-hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.field label { color: var(--muted); font-size: 13px; font-weight: 700; }
+.field-hint { color: var(--muted); font-size: 13px; line-height: 1.45; }
 
 .input, .select, .textarea {
   width: 100%;
@@ -587,7 +588,7 @@
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .mobile-tab .nav-icon { position: relative; display: grid; place-items: center; height: 30px; }

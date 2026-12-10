@@ -228,7 +228,7 @@ export function PublicAudit({
                     href={cardanoscanAddressUrl(vault.wallet_address)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ color: "#6AA8FF" }}
+                   
                   >
                     {vault.wallet_address} <IconExternal size={11} />
                   </a>

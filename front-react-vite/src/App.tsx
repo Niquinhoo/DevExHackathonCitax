@@ -316,9 +316,11 @@ export default function App() {
 
   async function handleSettleEscrow(
     escrowId: string,
-    action: "approved" | "refunded"
+    action: "approved" | "refunded",
+    txHash?: string
   ): Promise<void> {
-    const settleHash = `${Date.now().toString(16).padStart(64, "e").slice(0, 64)}`;
+    // Demo settlements get a placeholder hash; live ones pass the submitted tx.
+    const settleHash = txHash ?? `${Date.now().toString(16).padStart(64, "e").slice(0, 64)}`;
     if (apiHealth) {
       const updated = await apiClient.updateEscrowStatus(escrowId, action, settleHash);
       setEscrows((prev) => prev.map((e) => (e.id === escrowId ? updated : e)));
@@ -396,6 +398,7 @@ export default function App() {
             onClaimStream={handleClaimStream}
             onCreateEscrow={handleCreateEscrow}
             onSettleEscrow={handleSettleEscrow}
+            onCreateProposal={handleCreateProposal}
           />
         )}
 

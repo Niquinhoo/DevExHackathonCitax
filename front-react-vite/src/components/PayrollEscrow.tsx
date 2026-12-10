@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { cardanoscanTxUrl } from "../config";
 import type {
+  CreateProposalPayload,
   CreateEscrowPayload,
   CreateStreamPayload,
   MilestoneEscrow,
@@ -13,6 +14,17 @@ import {
   formatAdaCompact,
   formatDateTime,
   shortHash, statusLabel } from "../lib/citaxProtocol";
+import {
+  errorMessage,
+  getVaultDeployment,
+  liveBlocker,
+  liveClaimPayroll,
+  liveFundEscrow,
+  liveFundPayroll,
+  liveMode,
+  liveSettleEscrow,
+  paymentKeyHash,
+} from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import { IconCheck, IconChevronDown, IconExternal, IconPlus, IconX } from "./Icons";
 
@@ -24,7 +36,8 @@ interface PayrollEscrowProps {
   onCreateStream: (payload: CreateStreamPayload) => Promise<void>;
   onClaimStream: (streamId: string) => Promise<void>;
   onCreateEscrow: (payload: CreateEscrowPayload) => Promise<void>;
-  onSettleEscrow: (escrowId: string, action: "approved" | "refunded") => Promise<void>;
+  onSettleEscrow: (escrowId: string, action: "approved" | "refunded", txHash?: string) => Promise<void>;
+  onCreateProposal: (vaultId: string, payload: CreateProposalPayload) => Promise<void>;
 }
 
 export function PayrollEscrow({
@@ -36,7 +49,12 @@ export function PayrollEscrow({
   onClaimStream,
   onCreateEscrow,
   onSettleEscrow,
+  onCreateProposal,
 }: PayrollEscrowProps) {
+  const deployment = getVaultDeployment(vault.id);
+  // Live only for vaults deployed from this browser: their streams and escrows exist on chain.
+  const liveSession = walletSession && deployment && !liveBlocker(walletSession) ? walletSession : null;
+  const mode = liveMode(walletSession, vault.id);
   const [subTab, setSubTab] = useState<"payroll" | "escrow">("payroll");
   const [showCreateSheet, setShowCreateSheet] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -64,6 +82,11 @@ export function PayrollEscrow({
     return () => window.clearInterval(id);
   }, []);
 
+  async function settle(e: MilestoneEscrow, action: "approved" | "refunded") {
+    const hash = liveSession ? await liveSettleEscrow(liveSession, e, action) : undefined;
+    await onSettleEscrow(e.id, action, hash);
+  }
+
   const vaultStreams = streams.filter((s) => s.vault_id === vault.id);
   const vaultEscrows = escrows.filter((e) => e.vault_id === vault.id);
 
@@ -80,23 +103,53 @@ export function PayrollEscrow({
 
     setBusyId("new-stream");
     try {
+      // Live: the vault funds the Vesting stream atomically (spec §5.5); members co-sign in Firmas.
+      const live =
+        liveSession && deployment
+          ? await liveFundPayroll(liveSession, deployment, {
+              beneficiaryAddress: empAddr.trim(),
+              lovelace: BigInt(total),
+              startTime: start,
+              endTime: end,
+              recoveryTime: recovery,
+            })
+          : null;
+      if (live) {
+        await onCreateProposal(vault.id, {
+          kind: "payroll",
+          description: `Nómina ${empAlias.trim()} (${days} días)`,
+          recipient: empAddr.trim(),
+          amount_lovelace: total,
+          fee_lovelace: Number(live.fee),
+          tx_cbor: live.txCbor,
+          signer_key_hash: liveSession!.paymentKeyHash,
+          created_by: liveSession!.name,
+        });
+      }
       await onCreateStream({
         vault_id: vault.id,
         beneficiary_alias: empAlias.trim(),
         beneficiary_address: empAddr.trim(),
-        beneficiary_key_hash: "3344556677889900aabbccddeeff00112233445566778899aabbccdd",
+        beneficiary_key_hash: live
+          ? paymentKeyHash(empAddr.trim())
+          : "3344556677889900aabbccddeeff00112233445566778899aabbccdd",
         locker_key_hash: walletSession?.paymentKeyHash ?? vault.admin_key_hash,
         total_lovelace: total,
         start_time_ms: start,
         end_time_ms: end,
         recovery_time_ms: recovery,
-        tx_hash: `${Date.now().toString(16).padStart(64, "c").slice(0, 64)}`,
+        tx_hash: live?.txHash ?? `${Date.now().toString(16).padStart(64, "c").slice(0, 64)}`,
         output_index: 0,
       });
       setShowCreateSheet(false);
-      setNotice({ ok: true, msg: `Nómina creada para ${empAlias}.` });
+      setNotice({
+        ok: true,
+        msg: live
+          ? `Nómina de ${empAlias} propuesta: faltan firmas en Firmas para enviarla.`
+          : `Nómina creada para ${empAlias}.`,
+      });
     } catch (err) {
-      setNotice({ ok: false, msg: err instanceof Error ? err.message : String(err) });
+      setNotice({ ok: false, msg: errorMessage(err) });
     } finally {
       setBusyId(null);
     }
@@ -111,23 +164,48 @@ export function PayrollEscrow({
 
     setBusyId("new-escrow");
     try {
+      const arbiter = vault.members[vault.members.length - 1]?.key_hash ?? vault.admin_key_hash;
+      const deadline = Date.now() + days * 24 * 60 * 60 * 1000;
+      // Live: the vault locks the milestone escrow atomically (spec §5.7).
+      const live =
+        liveSession && deployment
+          ? await liveFundEscrow(liveSession, deployment, {
+              payeeAddress: escPayeeAddr.trim(),
+              arbiterKeyHash: arbiter,
+              lovelace: BigInt(amount),
+              deadline,
+              milestoneHash: escHash.trim(),
+            })
+          : null;
+      if (live) {
+        await onCreateProposal(vault.id, {
+          kind: "escrow",
+          description: `Escrow: ${escTitle.trim()}`,
+          recipient: escPayeeAddr.trim(),
+          amount_lovelace: amount,
+          fee_lovelace: Number(live.fee),
+          tx_cbor: live.txCbor,
+          signer_key_hash: liveSession!.paymentKeyHash,
+          created_by: liveSession!.name,
+        });
+      }
       await onCreateEscrow({
         vault_id: vault.id,
         title: escTitle.trim(),
         milestone_hash: escHash.trim(),
-        payer: walletSession?.paymentKeyHash ?? vault.admin_key_hash,
+        payer: live ? deployment!.adminKeyHash : walletSession?.paymentKeyHash ?? vault.admin_key_hash,
         payee_alias: escPayeeAlias.trim(),
         payee_address: escPayeeAddr.trim(),
-        arbiter: vault.members[vault.members.length - 1]?.key_hash ?? vault.admin_key_hash,
+        arbiter,
         amount_lovelace: amount,
-        deadline_ms: Date.now() + days * 24 * 60 * 60 * 1000,
-        tx_hash: `${Date.now().toString(16).padStart(64, "d").slice(0, 64)}`,
+        deadline_ms: deadline,
+        tx_hash: live?.txHash ?? `${Date.now().toString(16).padStart(64, "d").slice(0, 64)}`,
         output_index: 0,
       });
       setShowCreateSheet(false);
       setNotice({ ok: true, msg: `Hito "${escTitle}" bloqueado en escrow.` });
     } catch (err) {
-      setNotice({ ok: false, msg: err instanceof Error ? err.message : String(err) });
+      setNotice({ ok: false, msg: errorMessage(err) });
     } finally {
       setBusyId(null);
     }
@@ -233,11 +311,18 @@ export function PayrollEscrow({
                         onClick={async () => {
                           setBusyId(s.id);
                           try {
+                            const hash = liveSession
+                              ? await liveClaimPayroll(liveSession, s.tx_hash, s.output_index)
+                              : null;
                             await onClaimStream(s.id);
                             setNotice({
                               ok: true,
-                              msg: `Retiro completado para ${s.beneficiary_alias}.`,
+                              msg: hash
+                                ? `Retiro enviado: ${shortHash(hash, 10, 6)}.`
+                                : `Retiro completado para ${s.beneficiary_alias}.`,
                             });
+                          } catch (err) {
+                            setNotice({ ok: false, msg: errorMessage(err) });
                           } finally {
                             setBusyId(null);
                           }
@@ -300,7 +385,11 @@ export function PayrollEscrow({
                               ? "Recuperar fondos tras deadline (libre de pausa)"
                               : "Disponible al vencer el deadline"
                           }
-                          onClick={() => void onSettleEscrow(e.id, "refunded")}
+                          onClick={() =>
+                            void settle(e, "refunded").catch((err: unknown) =>
+                              setNotice({ ok: false, msg: errorMessage(err) })
+                            )
+                          }
                         >
                           Reembolsar
                         </button>
@@ -311,8 +400,10 @@ export function PayrollEscrow({
                           onClick={async () => {
                             setBusyId(e.id);
                             try {
-                              await onSettleEscrow(e.id, "approved");
+                              await settle(e, "approved");
                               setNotice({ ok: true, msg: `Hito "${e.title}" aprobado.` });
+                            } catch (err) {
+                              setNotice({ ok: false, msg: errorMessage(err) });
                             } finally {
                               setBusyId(null);
                             }
@@ -420,12 +511,13 @@ export function PayrollEscrow({
                   />
                 </div>
               </div>
+              <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
               <button
                 type="submit"
                 className="btn btn-primary"
                 disabled={busyId === "new-stream"}
               >
-                {busyId === "new-stream" ? "Creando..." : "Crear nómina"}
+                {busyId === "new-stream" ? "Firmando…" : mode.live ? "Proponer nómina" : "Crear nómina"}
               </button>
             </form>
           ) : (
@@ -511,12 +603,13 @@ export function PayrollEscrow({
                   />
                 </div>
               </div>
+              <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
               <button
                 type="submit"
                 className="btn btn-primary"
                 disabled={busyId === "new-escrow"}
               >
-                {busyId === "new-escrow" ? "Bloqueando..." : "Bloquear en Escrow"}
+                {busyId === "new-escrow" ? "Firmando…" : mode.live ? "Proponer escrow" : "Bloquear en escrow"}
               </button>
             </form>
           )}

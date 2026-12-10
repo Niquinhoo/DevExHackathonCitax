@@ -7,6 +7,7 @@ import {
   shortHash,
   type VaultPreset,
 } from "../lib/citaxProtocol";
+import { errorMessage, liveBlocker, liveCreateVault, saveVaultDeployment } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import {
   IconAudit,
@@ -55,6 +56,7 @@ export function CreateVault({
   const [allowListRaw, setAllowListRaw] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [step, setStep] = useState("");
 
   function openPreset(next: VaultPreset) {
     setPreset(next);
@@ -120,13 +122,33 @@ export function CreateVault({
 
     setSubmitting(true);
     try {
+      let deployment = null;
+      if (walletSession && !liveBlocker(walletSession)) {
+        // Live: WalletConfig + Smart Wallet mint, then register the real script address.
+        const live = await liveCreateVault(
+          walletSession,
+          { members: members.map((m) => m.key_hash.trim().toLowerCase()), threshold, rules: payload.rules ?? {} },
+          setStep,
+        );
+        deployment = live.deployment;
+        Object.assign(payload, {
+          wallet_address: live.address,
+          wallet_policy: live.walletPolicy,
+          wallet_token_name: live.deployment.walletTokenName,
+          settings_policy: live.settingsPolicy,
+          admin_key_hash: live.deployment.adminKeyHash,
+          tx_hash: live.txHash,
+        });
+      }
       const created = await onCreateVault(payload);
+      if (deployment) saveVaultDeployment(created.id, deployment);
       setPreset(null);
       onCreatedSuccess(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setSubmitting(false);
+      setStep("");
     }
   }
 
@@ -363,6 +385,12 @@ export function CreateVault({
               </div>
             </details>
 
+            <p className={`mode-line${liveBlocker(walletSession) ? "" : " live"}`}>
+              {liveBlocker(walletSession)
+                ? `Modo demo: ${liveBlocker(walletSession)}`
+                : "Se crea on-chain en dos transacciones: configuración de firmantes y bóveda."}
+            </p>
+            {step && <div className="note-box">{step}</div>}
             {error && <div className="note-box danger">{error}</div>}
 
             <button type="submit" className="btn btn-primary" disabled={submitting}>

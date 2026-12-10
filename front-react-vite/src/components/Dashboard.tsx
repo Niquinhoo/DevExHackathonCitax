@@ -9,6 +9,7 @@ import type {
 } from "../lib/api";
 import { computeVestedPreview, formatAdaCompact, shortHash, statusLabel } from "../lib/citaxProtocol";
 import { fetchAddressBalanceLovelace } from "../lib/provider";
+import { errorMessage, getVaultDeployment, liveBlocker, liveDeposit, liveMode } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import {
   IconArrowDown,
@@ -67,6 +68,7 @@ export function Dashboard({
   const [showDepositSheet, setShowDepositSheet] = useState(false);
   const [depositAda, setDepositAda] = useState("250");
   const [depositNote, setDepositNote] = useState("");
+  const [depositing, setDepositing] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
   const vaultProposals = proposals.filter((p) => p.vault_id === vault.id);
@@ -125,15 +127,25 @@ export function Dashboard({
     setTimeout(() => setCopiedAddr(false), 1500);
   }
 
-  function handleDepositSubmit(e: React.FormEvent) {
+  async function handleDepositSubmit(e: React.FormEvent) {
     e.preventDefault();
     const amount = Number(depositAda);
     if (!Number.isFinite(amount) || amount <= 0) return;
-    setDepositNote(
-      walletSession
-        ? `Depósito de ${amount.toLocaleString("en-US")} ADA listo para firmar con ${walletSession.name}.`
-        : `Conectá tu wallet CIP-30 o enviá ${amount.toLocaleString("en-US")} tADA a la dirección de arriba.`
-    );
+    const deployment = getVaultDeployment(vault.id);
+    if (!walletSession || !deployment || liveBlocker(walletSession)) {
+      setDepositNote(`Enviá ${amount.toLocaleString("en-US")} tADA a la dirección de arriba desde cualquier wallet.`);
+      return;
+    }
+    setDepositing(true);
+    setDepositNote("Firmá el depósito en tu wallet…");
+    try {
+      const txHash = await liveDeposit(walletSession, deployment, BigInt(Math.round(amount * 1_000_000)));
+      setDepositNote(`Depósito enviado: ${shortHash(txHash, 10, 6)}. El saldo se actualiza al confirmarse.`);
+    } catch (err) {
+      setDepositNote(`No se pudo depositar: ${errorMessage(err)}`);
+    } finally {
+      setDepositing(false);
+    }
   }
 
   return (
@@ -467,7 +479,7 @@ export function Dashboard({
             if (e.target === e.currentTarget) setShowDepositSheet(false);
           }}
         >
-          <form className="sheet-card" onSubmit={handleDepositSubmit}>
+          <form className="sheet-card" onSubmit={(e) => void handleDepositSubmit(e)}>
             <div className="row-between">
               <h2>Depositar en {vault.name}</h2>
               <button
@@ -509,13 +521,16 @@ export function Dashboard({
               />
             </div>
 
+            <p className={`mode-line${liveMode(walletSession, vault.id).live ? " live" : ""}`}>
+              {liveMode(walletSession, vault.id).text}
+            </p>
             {depositNote && <div className="note-box">{depositNote}</div>}
 
             <div className="row-between">
               <span className="field-hint">Preserva el NFT y las reglas activas.</span>
-              <button type="submit" className="btn btn-primary">
+              <button type="submit" className="btn btn-primary" disabled={depositing}>
                 <IconArrowDown size={14} />
-                Preparar depósito
+                {depositing ? "Firmando…" : "Depositar"}
               </button>
             </div>
           </form>

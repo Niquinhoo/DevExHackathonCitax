@@ -427,6 +427,12 @@
 .note-box.ok { background: var(--ok-tint); color: var(--ok); }
 .note-box.danger { background: var(--danger-tint); color: var(--danger); }
 
+/* Whether a sheet's action is a real transaction or the demo flow */
+.mode-line { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.mode-line::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); transform: translateY(-1px); }
+.mode-line.live { color: var(--ok); }
+.mode-line.live::before { background: var(--ok); }
+
 /* ---------- Buttons ---------- */
 .btn {
   display: inline-flex;

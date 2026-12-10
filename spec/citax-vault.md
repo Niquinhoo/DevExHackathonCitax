@@ -64,7 +64,7 @@ Stored in a `ContractsLibrary` `settingsScript` UTxO:
 pub type ProtocolSettings {
   pause_protocol: Bool,
   fee_bps: Int,               // Basis points: 0..500 (0% to 5%, e.g. 50 = 0.50%)
-  min_fee_lovelace: Int,      // Minimum fee when fee_bps > 0 (e.g. 1_000_000 = 1 ADA for min-UTxO)
+  min_fee_lovelace: Int,      // Minimum fee when fee_bps > 0 (default 1_500_000 = 1.5 ADA to safely cover min-UTxO with inline FeeTag datum)
   fee_collector: Address,     // Destination address for protocol revenue
 }
 ```
@@ -133,9 +133,9 @@ A spending validator for deliverable-based contractor payouts funded from a Smar
 #### Datum (`EscrowDatum`)
 ```aiken
 pub type EscrowDatum {
-  payer: VerificationKeyHash,       // Who funded / can approve or refund after deadline
+  payer: Credential,                // Pluggable authorization (pubKey or Smart Wallet / DAO script via withdraw-0)
   payee: Address,                   // Contractor address receiving payout
-  arbiter: VerificationKeyHash,     // Reviewer who can also approve payout
+  arbiter: Credential,              // Pluggable reviewer (pubKey or script) who can also approve payout
   amount_lovelace: Int,             // Principal locked (must be > 0)
   deadline: Int,                    // POSIX ms after which payer can refund
   milestone_hash: ByteArray,        // SHA-256 / Blake2b hash of milestone spec or ID
@@ -162,8 +162,8 @@ Expect `Some(datum) = datum_opt`, `datum.amount_lovelace > 0`, and find `own_inp
 
 | Redeemer | Must hold |
 |---|---|
-| **`Approve`** | 1. Read `ProtocolSettings` from the authenticated reference input.<br>2. Require `!settings.pause_protocol` and `0 <= settings.fee_bps <= 500`.<br>3. Require signature from `datum.payer` **OR** `datum.arbiter` (`extra_signatories`).<br>4. Compute fee on `datum.amount_lovelace`: `fee = if settings.fee_bps == 0 { 0 } else { max(settings.min_fee_lovelace, datum.amount_lovelace * settings.fee_bps / 10_000) }`, capped so `payout = datum.amount_lovelace - fee > 0`.<br>5. Require an output to `datum.payee` with `lovelace >= payout` and `InlineDatum(EscrowPayoutTag { escrow_ref: own_ref })`.<br>6. If `fee > 0`, require an output to `settings.fee_collector` with `lovelace >= fee` and `InlineDatum(EscrowPayoutTag { escrow_ref: own_ref })`. |
-| **`Refund`** | 1. Require signature from `datum.payer` (`extra_signatories`).<br>2. Require validity range lower bound `>= datum.deadline` (strictly checks **lower bound**, never upper bound!).<br>3. Does **NOT** fail if `pause_protocol == True` (user escape hatch: funds can never be locked forever by admin pause). |
+| **`Approve`** | 1. Read `ProtocolSettings` from the authenticated reference input.<br>2. Require `!settings.pause_protocol` and `0 <= settings.fee_bps <= 500`.<br>3. Require authorization from `datum.payer` **OR** `datum.arbiter` (via `contracts_library/authorization`: `extra_signatories` for key credential, `withdraw-0` for script credential).<br>4. Compute fee on `datum.amount_lovelace`: `fee = if settings.fee_bps == 0 { 0 } else { max(settings.min_fee_lovelace, datum.amount_lovelace * settings.fee_bps / 10_000) }`, capped so `payout = datum.amount_lovelace - fee > 0`.<br>5. Require an output to `datum.payee` with `lovelace >= payout` and `InlineDatum(EscrowPayoutTag { escrow_ref: own_ref })`.<br>6. If `fee > 0`, require an output to `settings.fee_collector` with `lovelace >= fee` and `InlineDatum(EscrowPayoutTag { escrow_ref: own_ref })`. |
+| **`Refund`** | 1. Require authorization from `datum.payer` (via `contracts_library/authorization`).<br>2. Require validity range lower bound `>= datum.deadline` (strictly checks **lower bound**, never upper bound!).<br>3. Does **NOT** fail if `pause_protocol == True` (user escape hatch: funds can never be locked forever by admin pause). |
 
 ---
 

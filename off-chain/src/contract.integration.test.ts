@@ -16,8 +16,11 @@ import {
   settingsRefFor,
 } from "./protocol-settings.js";
 import {
+  buildAiAgentCardRules,
+  buildBatchFundPayrollFromVaultTx,
   buildFundEscrowFromVaultTx,
   buildFundPayrollFromVaultTx,
+  buildVaultSpendTx,
   createVault,
   createVaultSettings,
   depositToVault,
@@ -67,14 +70,15 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
         await w.init();
         return w;
       };
-      const [admin, m2, m3, employee, contractor, collector] = await Promise.all(
-        Array.from({ length: 6 }, newWallet),
+      const [admin, m2, m3, employee, contractor, collector, agent, vendor, attacker] = await Promise.all(
+        Array.from({ length: 9 }, newWallet),
       );
       const addr = async (w: MeshWallet) => w.getChangeAddress();
       const key = async (w: MeshWallet) => paymentKeyHash(await addr(w));
-      for (const w of [admin, employee]) await provider.addressTopup(await addr(w), "5000");
+      for (const w of [admin, employee, agent]) await provider.addressTopup(await addr(w), "5000");
       await waitUntilFunded(provider, await addr(admin));
       await waitUntilFunded(provider, await addr(employee));
+      await waitUntilFunded(provider, await addr(agent));
 
       const send = async (built: BuiltTx, payer = admin) => {
         await built.sign({ signers: [payer] });
@@ -121,9 +125,50 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
       await waitForTx(provider, payroll.built.txHash);
       expect(payroll.fee).toBe(1_500_000n);
 
+      // 4b. Atomic multi-recipient batch payroll: 3 employees funded in ONE tx, ONE M-of-N round, ONE fee.
+      const batchNow = await chainTime(provider);
+      const batch = await buildBatchFundPayrollFromVaultTx(
+        { ...input, deployment },
+        [
+          {
+            beneficiary: { kind: "key", hash: await key(employee) },
+            amountLovelace: 30n * ADA,
+            startTime: batchNow,
+            endTime: batchNow + 60_000,
+            recoveryTime: batchNow + 120_000,
+          },
+          {
+            beneficiary: { kind: "key", hash: members[1]! },
+            amountLovelace: 40n * ADA,
+            startTime: batchNow,
+            endTime: batchNow + 60_000,
+            recoveryTime: batchNow + 120_000,
+          },
+          {
+            beneficiary: { kind: "key", hash: members[2]! },
+            amountLovelace: 50n * ADA,
+            startTime: batchNow,
+            endTime: batchNow + 60_000,
+            recoveryTime: batchNow + 120_000,
+          },
+        ],
+        { signers: [members[0]!, members[1]!], ttlMs: TTL },
+      );
+      expect(batch.recipientCount).toBe(3);
+      expect(batch.totalPayoutLovelace).toBe(120n * ADA);
+      expect(batch.fee).toBe(1_500_000n);
+      await batch.built.sign({ signers: [admin] });
+      expect(batch.built.missing.length).toBeGreaterThan(0);
+      await batch.built.addWitnesses(await m2.signTx(batch.built.partialTx, true, false));
+      await batch.built.submit();
+      await waitForTx(provider, batch.built.txHash);
+      expect((await findPayrolls(provider, 0, members[1]!)).length).toBeGreaterThanOrEqual(1);
+      expect((await findPayrolls(provider, 0, members[2]!)).length).toBeGreaterThanOrEqual(1);
+
       // 5. Employee claims after the stream ends.
       await waitUntil(provider, now + 41_000);
-      const [stream] = await findPayrolls(provider, 0, await key(employee));
+      const empStreams = await findPayrolls(provider, 0, await key(employee));
+      const stream = empStreams.find((s) => s.utxo.input.txHash === payroll.built.txHash);
       expect(stream).toBeDefined();
       await send(await buildClaimPayrollTx({ provider, wallet: employee, network }, stream!.utxo), employee);
 
@@ -145,8 +190,59 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
       const escrowUtxo = await escrowFrom(provider, protocol, funded.built.txHash);
       await send(await buildApproveEscrowTx({ ...input, protocol }, escrowUtxo, { approver: "payer" }));
       expect(await balance(provider, await addr(contractor))).toBe(50n * ADA - 1_500_000n);
-      // Fees: payroll + escrow fund (vault) + escrow approval.
-      expect(await balance(provider, await addr(collector))).toBe(3n * 1_500_000n);
+      // Fees: payroll + batch payroll + escrow fund (vault) + escrow approval.
+      expect(await balance(provider, await addr(collector))).toBe(4n * 1_500_000n);
+
+      // 6b. Agentic Smart Account (AI Agent Card 1-of-1 with 5 on-chain guardrails).
+      const agentKey = await key(agent);
+      const agentAddr = await addr(agent);
+      const vendorAddr = await addr(vendor);
+      const attackerAddr = await addr(attacker);
+      const agentRules = buildAiAgentCardRules({
+        maxPerTxLovelace: 25_000_000,
+        periodBudgetLovelace: 40_000_000,
+        periodMs: 86_400_000,
+        cooldownMs: 5_000,
+        allowedVendors: [vendorAddr, agentAddr],
+        maxNetworkFeeLovelace: 2_000_000,
+      });
+      const agentCfg = await createVaultSettings(input, { members: [agentKey], threshold: 1 });
+      await send(agentCfg.built);
+      const agentCard = await createVault(
+        { ...input, protocol },
+        { config: agentCfg.config, members: [agentKey], threshold: 1, rules: agentRules },
+      );
+      await send(agentCard.built);
+      await send(await depositToVault(input, agentCard.deployment, 100n * ADA));
+
+      // Approved vendor within 25 ADA cap -> succeeds on-chain with 1-of-1 agent signature!
+      const agentInput = { provider, wallet: agent, network, deployment: agentCard.deployment };
+      const okAgentSpend = await buildVaultSpendTx(
+        agentInput,
+        { address: vendorAddr, lovelace: 10n * ADA },
+        { signers: [agentKey], ttlMs: 4_000 },
+      );
+      await send(okAgentSpend.built, agent);
+      expect(await balance(provider, vendorAddr)).toBe(10n * ADA);
+
+      // Exceeding per-tx cap (30 ADA > 25 ADA) -> rejected before/on-chain!
+      await expect(
+        buildVaultSpendTx(
+          agentInput,
+          { address: vendorAddr, lovelace: 30n * ADA },
+          { signers: [agentKey], ttlMs: 4_000 },
+        ),
+      ).rejects.toThrow(/limit|window/i);
+
+      // Wait for 5s cooldown, then attempt paying unapproved attacker -> rejected on-chain by Plutus!
+      await waitUntil(provider, (await chainTime(provider)) + 6_000);
+      await expect(
+        buildVaultSpendTx(
+          agentInput,
+          { address: attackerAddr, lovelace: 5n * ADA },
+          { signers: [agentKey], ttlMs: 4_000 },
+        ),
+      ).rejects.toThrow();
 
       // 7. Pause, then refund a wallet-funded escrow after its deadline.
       const settings = new ProtocolSettings({ ...input, deployment: launched.deployment });

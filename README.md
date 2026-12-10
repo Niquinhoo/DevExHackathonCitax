@@ -76,7 +76,7 @@ Cardano (Yaci DevKit / Preprod)
 
 Key security invariants verified by 22 unit/adversarial Aiken tests (`just test-on-chain`) and full devnet E2E (`just test`):
 
-- **Anti-Double-Satisfaction:** `protocol_fee_guard` tags fee outputs with `InlineDatum(FeeTag { wallet_policy, wallet_token_name })`; `milestone_escrow` tags payout & fee outputs with `InlineDatum(EscrowPayoutTag { escrow_ref })`.
+- **Anti-Double-Satisfaction:** `protocol_fee_guard` tags fee outputs with `InlineDatum(FeeTag { wallet, wallet_token_name })`; `milestone_escrow` tags payout & fee outputs with `InlineDatum(EscrowPayoutTag { escrow_ref })`.
 - **Authenticated Settings:** `settings_policy` and `settings_token_name` are compile-time validator parameters, never read from untrusted datums.
 - **Hard Fee Cap:** On-chain cap `0 <= fee_bps <= 500` (max 5%; default `0.50%` with `1.5 ADA` min-UTxO floor).
 - **CIP-69 `publish` Guard:** Prevents unregistering `protocol_fee_guard` during a `Spend` transaction.
@@ -90,8 +90,8 @@ See the full protocol specification in [spec/citax-vault.md](spec/citax-vault.md
 |---|---|
 | `on-chain/` | Aiken validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers, and 22 unit/security tests |
 | `off-chain/` | Browser-safe MeshJS v2 builders, CLI deploy tool, Vitest unit suite, and Yaci DevKit E2E |
-| `api-rust/` | Rust/Axum multisig proposal coordinator, `/audit/:vault_id`, and Web Push subscriptions |
-| `front-react-vite/` | React + Vite PWA virtual wallet with CIP-30, 3 presets, Pre-Flight simulator, and `/audit/:id` |
+| `api-rust/` | Rust/Axum multisig proposal coordinator (with batch `recipients[]`), `/vaults/{id}/agent-simulate`, `/audit/:vault_id`, Web Push, and 7 unit tests |
+| `front-react-vite/` | React + Vite PWA virtual wallet with CIP-30, 3 presets, Pre-Flight simulator, Batch Payroll (`Lote 1 firma`), AI Agent Sandbox, and `/audit/:id` |
 | `devnet/` | Yaci DevKit local integration harness |
 | `blueprint/` | Generated CIP-57 Plutus blueprint (`plutus.json`, built by `just build`) |
 | `spec/` | Protocol specification ([`spec/citax-vault.md`](spec/citax-vault.md)) |
@@ -106,5 +106,5 @@ See the full protocol specification in [spec/citax-vault.md](spec/citax-vault.md
 - **Built during the hackathon (new code):**
   - Custom Aiken validators `protocol_fee_guard.ak` and `milestone_escrow.ak`, `protocol_settings.ak` helpers, and 22 security tests (replacing the `giftcard` example completely).
   - Full `off-chain/` Citax Vault library (`protocol-settings.ts`, `vault.ts`, `payroll.ts`, `escrow.ts`, `cli.ts`), 21 Vitest unit tests, Yaci DevKit E2E suite, and GitHub Actions CI.
-  - Complete `api-rust/` multisig coordinator, atomic JSON store, `/audit/:vault_id`, and push subscription endpoints.
-  - Complete `front-react-vite/` PWA interface, Pre-Flight policy simulator, 3 corporate presets, and public transparency portal.
+  - Complete `api-rust/` multisig coordinator (with batch `recipients[]` validation), AI Agent Sandbox (`/vaults/{id}/agent-simulate`), atomic JSON store, `/audit/:vault_id`, Web Push endpoints, and 7 unit tests.
+  - Complete `front-react-vite/` PWA interface, Pre-Flight policy simulator, 3 corporate presets, Atomic Batch Payroll (`Lote 1 firma`), AI Agent Sandbox, and public transparency portal.

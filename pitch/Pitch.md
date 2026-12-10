@@ -53,7 +53,7 @@
     2. `milestone_escrow` (`spend`) — pluggable `Credential` (`payer` / `arbiter`), deadline enforcement, and **pause-immune `Refund` escape hatch**.
 - **Security & Testing:**
   - **22 Aiken unit & adversarial tests** (double satisfaction with `FeeTag` / `EscrowPayoutTag`, fake Settings NFT, unauthorized rule deregistration during `Spend`, wrong validity bound, excessive fee cap).
-  - **21 off-chain Vitest tests + full Yaci DevKit E2E test** + Rust coordinator tests + GitHub Actions CI.
+  - **21 off-chain Vitest tests + full Yaci DevKit E2E test** + **7 Rust API tests** (50 automated tests total) + GitHub Actions CI + **11 live confirmed transactions on Cardano Preprod**.
 
 ---
 
@@ -84,8 +84,8 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 ---
 
 ## Slide 7 — Roadmap & Team (30 s)
-- **Dec 2026 (Done — Hackathon):** Full MVP on Cardano `preprod`, 22 Aiken security tests, E2E devnet suite, Rust multisig coordinator, PWA frontend.
-- **Q1 2027:** Independent Aiken audit of `protocol_fee_guard` and `milestone_escrow`, native token fee support, Web Push notifications for signers, hardware wallet (Ledger/Trezor) testing.
+- **Dec 2026 (Done — Hackathon):** Full MVP live on Cardano `preprod` (11 confirmed txs: ProtocolSettings, 2-of-3 Treasury, Atomic Batch Payroll+Escrow, 1-of-1 AI Agent Card, Escrow Approve), 50 automated tests, Rust multisig & AI Agent Sandbox API, PWA frontend.
+- **Q1 2027:** Independent Aiken audit of `protocol_fee_guard` and `milestone_escrow`, **CIP-33 reference scripts** (enabling all 5+ simultaneous guardrails under Cardano's 16 KB tx limit), native token fee support, hardware wallet (Ledger/Trezor) testing.
 - **Q2 2027:** Cardano **Mainnet launch** onboarding first 10 Project Catalyst Fund teams + DAO governance adapter (`ContractsLibrary DAO` credential as vault admin).
 
 **Team Citax:** Matías Giménez (Rust API & PWA), Valentín Nolasco (Spec & Aiken Validators), Facundo Nicolás Triberti (MeshJS Off-chain, Devnet E2E & Integration).
@@ -99,7 +99,7 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 1. **Why this validator architecture instead of one monolithic contract?**  
    Composing `ContractsLibrary`'s `Smart Wallet`, `Settings`, and `Vesting` avoids reinventing audited primitives while isolating our custom logic into two small, auditable Plutus V3 scripts (`protocol_fee_guard` and `milestone_escrow`).
 2. **How do you prevent double satisfaction?**  
-   Every fee output from a vault must carry `InlineDatum(FeeTag { wallet_policy, wallet_token_name })`, and every escrow payout/fee must carry `InlineDatum(EscrowPayoutTag { escrow_ref })` referencing the exact spent UTxO.
+   Every fee output from a vault must carry `InlineDatum(FeeTag { wallet, wallet_token_name })`, and every escrow payout/fee must carry `InlineDatum(EscrowPayoutTag { escrow_ref })` referencing the exact spent UTxO.
 3. **What if the protocol admin key is compromised and pauses the protocol or raises fees to 100%?**  
    Two hard on-chain mitigations: (a) `fee_bps` has an immutable `<= 500` (5%) cap checked in both validators, and (b) `milestone_escrow.Refund` bypasses `pause_protocol` once `deadline` passes so funds can never be trapped.
 4. **How do you handle UTxO contention as teams grow?**  

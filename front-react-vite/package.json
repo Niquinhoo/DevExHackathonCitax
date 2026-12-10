@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm --prefix ../off-chain run build",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
     "@meshsdk/core": "^2.0.1",
+    "@meshsdk/core-cst": "^2.0.1",
+    "devexhackathoncitax-off-chain": "file:../off-chain",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

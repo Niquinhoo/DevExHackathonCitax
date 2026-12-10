@@ -1,0 +1,313 @@
+/**
+ * Bridge between the browser (CIP-30 wallet + chain provider from `.env`) and the
+ * real transaction builders in `devexhackathoncitax-off-chain`.
+ *
+ * "Live" mode needs three things; when any is missing the screens fall back to
+ * the demo flow instead of failing (AGENTS.md, golden rules 2–3):
+ *   1. a chain provider (VITE_PROVIDER / VITE_PROVIDER_KEY),
+ *   2. the global ProtocolSettings deployment (VITE_CITAX_PROTOCOL, the
+ *      `protocol` entry of off-chain/deployments/<network>.json),
+ *   3. a connected wallet on the configured network.
+ * Each vault additionally needs its VaultDeployment, saved here when the vault
+ * is created from this browser (or imported from the CLI's deployments file).
+ */
+import type { BuiltTx, UTxO } from "@meshsdk/core";
+import { deserializeTx } from "@meshsdk/core-cst";
+import {
+  buildApproveEscrowTx,
+  buildClaimPayrollTx,
+  buildFundEscrowFromVaultTx,
+  buildFundPayrollFromVaultTx,
+  buildRefundEscrowTx,
+  buildVaultSpendTx,
+  createVault,
+  createVaultSettings,
+  depositToVault,
+  hasBundledBlueprint,
+  networkIdOf,
+  paymentKeyHash,
+  settingsRefFor,
+  vaultScripts,
+  type CitaxInput,
+  type SettingsDeployment,
+  type SettingsRef,
+  type VaultDeployment,
+  type VaultRules as ChainVaultRules,
+} from "devexhackathoncitax-off-chain";
+import type { VaultRules } from "./api";
+import { config, missingConfig } from "../config";
+import { getChainProvider } from "./provider";
+import type { ConnectedWalletSession } from "./wallet";
+
+export type LiveContext = CitaxInput & { protocol: SettingsRef; networkId: 0 | 1 };
+
+function parseProtocol(raw: string | undefined): SettingsDeployment | null {
+  if (!raw?.trim()) return null;
+  try {
+    const dep = JSON.parse(raw) as SettingsDeployment;
+    if (!dep.seedUtxo?.txHash || typeof dep.seedUtxo.outputIndex !== "number" || !dep.authKeyHash) return null;
+    return { ...dep, applyDelay: dep.applyDelay ?? 0 };
+  } catch {
+    return null;
+  }
+}
+
+const protocolDeployment = parseProtocol(import.meta.env.VITE_CITAX_PROTOCOL);
+
+/** Why live transactions are unavailable, or null when they are. */
+export function liveBlocker(session: ConnectedWalletSession | null): string | null {
+  if (!hasBundledBlueprint()) return "El paquete off-chain se compiló sin blueprint (corré `just build`).";
+  if (missingConfig().length > 0) return `Falta ${missingConfig().join(", ")} en front-react-vite/.env.`;
+  if (!protocolDeployment) return "Falta VITE_CITAX_PROTOCOL (el ProtocolSettings desplegado) en .env.";
+  if (!session) return "Conectá una wallet CIP-30 para firmar.";
+  return null;
+}
+
+/** Builder input for the connected wallet. Call only when `liveBlocker` is null. */
+export function liveContext(session: ConnectedWalletSession): LiveContext {
+  if (!protocolDeployment) throw new Error("VITE_CITAX_PROTOCOL no está configurado");
+  const network = config.network;
+  const networkId = networkIdOf(network);
+  return {
+    provider: getChainProvider(),
+    // BrowserWallet is a Mesh-format wallet: it reads UTxOs and signs.
+    wallet: session.wallet as unknown as CitaxInput["wallet"],
+    network,
+    networkId,
+    protocol: settingsRefFor(protocolDeployment, networkId),
+  };
+}
+
+// ---------------------------------------------------------------- Vault deployments
+// shortcut: deployments live in this browser's localStorage; move them to api-rust
+// once its Vault model can carry the deployment JSON.
+
+const KEY = "citax.vault-deployments.v1";
+
+type Stored = Record<string, VaultDeployment>;
+
+function readAll(): Stored {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? "{}") as Stored;
+  } catch {
+    return {};
+  }
+}
+
+export function getVaultDeployment(vaultId: string): VaultDeployment | null {
+  return readAll()[vaultId] ?? null;
+}
+
+export function saveVaultDeployment(vaultId: string, dep: VaultDeployment): void {
+  localStorage.setItem(KEY, JSON.stringify({ ...readAll(), [vaultId]: dep }));
+}
+
+// ---------------------------------------------------------------- Signing helpers
+
+/** Sign with the connected wallet and submit; returns the tx hash. */
+export async function signAndSubmit(built: BuiltTx): Promise<string> {
+  await built.sign();
+  await built.submit();
+  return built.txHash;
+}
+
+/**
+ * First signature of a multisig spend: the proposer signs what it can and the
+ * partially signed CBOR goes to api-rust for the other members.
+ */
+export async function partialSign(built: BuiltTx): Promise<string> {
+  await built.sign();
+  return built.partialTx;
+}
+
+/** Wait until `txHash` is visible on chain (the next step spends its outputs). */
+export async function waitForTx(ctx: LiveContext, txHash: string, timeoutMs = 180_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const utxos = await ctx.provider.fetchUTxOs(txHash).catch(() => [] as UTxO[]);
+    if (utxos.length > 0) return;
+    await new Promise((r) => setTimeout(r, 4_000));
+  }
+  throw new Error(`La transacción ${txHash.slice(0, 12)}… no se confirmó a tiempo`);
+}
+
+/** The UTxO at `txHash#index`, e.g. a payroll stream or an escrow. */
+export async function fetchOutput(ctx: LiveContext, txHash: string, index: number): Promise<UTxO> {
+  const [utxo] = await ctx.provider.fetchUTxOs(txHash, index);
+  if (!utxo) throw new Error(`No hay UTxO en ${txHash.slice(0, 12)}…#${index} (¿ya se gastó?)`);
+  return utxo;
+}
+
+/** Members' payment key hashes, proposer first, cut to the threshold. */
+export function spendSigners(dep: VaultDeployment, proposerKeyHash: string): string[] {
+  const others = dep.members.filter((m) => m !== proposerKeyHash);
+  const ordered = dep.members.includes(proposerKeyHash) ? [proposerKeyHash, ...others] : others;
+  return ordered.slice(0, dep.threshold);
+}
+
+export { paymentKeyHash };
+
+/** True for a decodable Cardano transaction; false for the demo placeholders. */
+export function isRealTx(cbor: string): boolean {
+  try {
+    deserializeTx(cbor);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+// ---------------------------------------------------------------- Flows used by the screens
+
+const KEY_HASH = /^[0-9a-f]{56}$/;
+
+/** api-rust rule fields → the off-chain builder's rule shape. */
+export function chainRules(rules: VaultRules): ChainVaultRules {
+  const out: ChainVaultRules = {};
+  if (rules.per_tx_limit_lovelace) out.spendingLimit = rules.per_tx_limit_lovelace;
+  if (rules.period_limit_lovelace && rules.period_ms) {
+    out.periodLimit = { interval: rules.period_ms, maxSpend: rules.period_limit_lovelace };
+  }
+  if (rules.cooldown_ms) out.window = rules.cooldown_ms;
+  if (rules.allow_list?.length) out.allowList = rules.allow_list;
+  if (rules.fee_cap_lovelace) out.feeCap = rules.fee_cap_lovelace;
+  return out;
+}
+
+/**
+ * Vault creation is two transactions (spec §5.2): the WalletConfig Settings
+ * instance, then the Smart Wallet mint once the first is on chain.
+ */
+export async function liveCreateVault(
+  session: ConnectedWalletSession,
+  cfg: { members: string[]; threshold: number; rules: VaultRules },
+  onStep: (msg: string) => void,
+): Promise<{ deployment: VaultDeployment; address: string; walletPolicy: string; settingsPolicy: string; txHash: string }> {
+  const bad = cfg.members.find((m) => !KEY_HASH.test(m));
+  if (bad !== undefined) throw new Error(`"${bad.slice(0, 12)}…" no es un key hash de pago (56 hex)`);
+  const ctx = liveContext(session);
+
+  onStep("1/2 · Firmá la configuración de firmantes en tu wallet…");
+  const step1 = await createVaultSettings(ctx, { members: cfg.members, threshold: cfg.threshold });
+  const configTx = await signAndSubmit(step1.built);
+  onStep("1/2 · Esperando que la configuración entre en un bloque…");
+  await waitForTx(ctx, configTx);
+
+  onStep("2/2 · Firmá la creación de la bóveda…");
+  const step2 = await createVault(ctx, {
+    config: step1.config,
+    members: cfg.members,
+    threshold: cfg.threshold,
+    rules: chainRules(cfg.rules),
+  });
+  const txHash = await signAndSubmit(step2.built);
+  const scripts = vaultScripts(step2.deployment, ctx.networkId);
+  return {
+    deployment: step2.deployment,
+    address: scripts.address,
+    walletPolicy: scripts.walletPolicy,
+    settingsPolicy: scripts.configRef.policyId,
+    txHash,
+  };
+}
+
+export async function liveDeposit(session: ConnectedWalletSession, dep: VaultDeployment, lovelace: bigint): Promise<string> {
+  return signAndSubmit(await depositToVault(liveContext(session), dep, lovelace));
+}
+
+/** A vault spend signed by the proposer, ready for the other members. */
+export type LiveProposal = { txCbor: string; txHash: string; fee: bigint; complete: boolean };
+
+async function proposalFrom(result: Promise<{ built: BuiltTx; fee: bigint }>): Promise<LiveProposal> {
+  const { built, fee } = await result;
+  const txCbor = await partialSign(built);
+  return { txCbor, txHash: built.txHash, fee, complete: built.missing.length === 0 };
+}
+
+export function liveSpend(
+  session: ConnectedWalletSession,
+  dep: VaultDeployment,
+  payout: { address: string; lovelace: bigint },
+): Promise<LiveProposal> {
+  const ctx = { ...liveContext(session), deployment: dep };
+  return proposalFrom(buildVaultSpendTx(ctx, payout, { signers: spendSigners(dep, session.paymentKeyHash) }));
+}
+
+/** The vesting output is the spend's first output (payouts come first): index 0. */
+export function liveFundPayroll(
+  session: ConnectedWalletSession,
+  dep: VaultDeployment,
+  t: { beneficiaryAddress: string; lovelace: bigint; startTime: number; endTime: number; recoveryTime: number },
+): Promise<LiveProposal> {
+  const ctx = { ...liveContext(session), deployment: dep };
+  return proposalFrom(
+    buildFundPayrollFromVaultTx(
+      ctx,
+      {
+        beneficiary: { kind: "key", hash: paymentKeyHash(t.beneficiaryAddress) },
+        amountLovelace: t.lovelace,
+        startTime: t.startTime,
+        endTime: t.endTime,
+        recoveryTime: t.recoveryTime,
+      },
+      { signers: spendSigners(dep, session.paymentKeyHash) },
+    ),
+  );
+}
+
+/** The escrow output is the spend's first output: index 0. */
+export function liveFundEscrow(
+  session: ConnectedWalletSession,
+  dep: VaultDeployment,
+  t: { payeeAddress: string; arbiterKeyHash: string; lovelace: bigint; deadline: number; milestoneHash: string },
+): Promise<LiveProposal> {
+  const ctx = { ...liveContext(session), deployment: dep };
+  return proposalFrom(
+    buildFundEscrowFromVaultTx(
+      ctx,
+      {
+        payee: t.payeeAddress,
+        arbiter: { kind: "key", hash: t.arbiterKeyHash },
+        amountLovelace: t.lovelace,
+        deadline: t.deadline,
+        milestoneHash: t.milestoneHash,
+      },
+      { signers: spendSigners(dep, session.paymentKeyHash) },
+    ),
+  );
+}
+
+export async function liveClaimPayroll(session: ConnectedWalletSession, txHash: string, index: number): Promise<string> {
+  const ctx = liveContext(session);
+  return signAndSubmit(await buildClaimPayrollTx(ctx, await fetchOutput(ctx, txHash, index)));
+}
+
+export async function liveSettleEscrow(
+  session: ConnectedWalletSession,
+  escrow: { tx_hash: string; output_index: number; payer: string },
+  action: "approved" | "refunded",
+): Promise<string> {
+  const ctx = liveContext(session);
+  const utxo = await fetchOutput(ctx, escrow.tx_hash, escrow.output_index);
+  const built =
+    action === "approved"
+      ? await buildApproveEscrowTx(ctx, utxo, {
+          approver: session.paymentKeyHash === escrow.payer ? "payer" : "arbiter",
+        })
+      : await buildRefundEscrowTx(ctx, utxo);
+  return signAndSubmit(built);
+}
+
+/** One line for a sheet: whether its action builds a real transaction, and why not. */
+export function liveMode(session: ConnectedWalletSession | null, vaultId: string): { live: boolean; text: string } {
+  const blocker = liveBlocker(session);
+  if (blocker) return { live: false, text: `Modo demo: ${blocker}` };
+  if (!getVaultDeployment(vaultId)) {
+    return { live: false, text: "Modo demo: esta bóveda no se creó desde este navegador, no hay deployment on-chain." };
+  }
+  return { live: true, text: `Transacción real en ${config.network}, firmada con ${session!.name}.` };
+}

@@ -34,6 +34,13 @@ import "./App.css";
 
 type ActiveView = "dashboard" | "proposals" | "payroll" | "vaults" | "audit";
 
+const TABS = [
+  { id: "dashboard", label: "Inicio", Icon: IconHome },
+  { id: "proposals", label: "Firmas", Icon: IconPullRequest },
+  { id: "payroll", label: "Pagos", Icon: IconStream },
+  { id: "vaults", label: "Bóvedas", Icon: IconVault },
+] as const;
+
 function parseInitialRoute(): { view: ActiveView; auditVaultId: string | null } {
   const match = window.location.pathname.match(/^\/audit\/([^/]+)$/);
   if (match) {
@@ -309,9 +316,11 @@ export default function App() {
 
   async function handleSettleEscrow(
     escrowId: string,
-    action: "approved" | "refunded"
+    action: "approved" | "refunded",
+    txHash?: string
   ): Promise<void> {
-    const settleHash = `${Date.now().toString(16).padStart(64, "e").slice(0, 64)}`;
+    // Demo settlements get a placeholder hash; live ones pass the submitted tx.
+    const settleHash = txHash ?? `${Date.now().toString(16).padStart(64, "e").slice(0, 64)}`;
     if (apiHealth) {
       const updated = await apiClient.updateEscrowStatus(escrowId, action, settleHash);
       setEscrows((prev) => prev.map((e) => (e.id === escrowId ? updated : e)));
@@ -324,68 +333,34 @@ export default function App() {
     );
   }
 
+  const walletBar = (
+    <WalletBar
+      session={walletSession}
+      onSessionChange={setWalletSession}
+      apiHealth={apiHealth}
+      installPrompt={installPrompt}
+      onInstallApp={handleInstallApp}
+    />
+  );
+
   const pendingForActive = proposals.filter(
     (p) => p.vault_id === activeVault?.id && (p.status === "pending" || p.status === "ready")
   ).length;
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <button
-            type="button"
-            className="brand-group"
-            onClick={() => navigate("dashboard")}
-          >
-            <span className="brand-mark">
-              <IconVault size={16} />
-            </span>
-            <span className="brand-name">Citax Vault</span>
-          </button>
-
-          <nav className="desktop-nav" aria-label="Navegación">
-            <button
-              type="button"
-              className={`nav-tab ${view === "dashboard" ? "active" : ""}`}
-              onClick={() => navigate("dashboard")}
-            >
-              Inicio
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${view === "proposals" ? "active" : ""}`}
-              onClick={() => navigate("proposals")}
-            >
-              Aprobaciones
-              {pendingForActive > 0 && <span className="nav-badge">{pendingForActive}</span>}
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${view === "payroll" ? "active" : ""}`}
-              onClick={() => navigate("payroll")}
-            >
-              Pagos
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${view === "vaults" ? "active" : ""}`}
-              onClick={() => navigate("vaults")}
-            >
-              Bóvedas
-            </button>
-          </nav>
-
-          <WalletBar
-            session={walletSession}
-            onSessionChange={setWalletSession}
-            apiHealth={apiHealth}
-            installPrompt={installPrompt}
-            onInstallApp={handleInstallApp}
-          />
-        </div>
-      </header>
-
       <main className="wallet-canvas">
+        {view !== "dashboard" && (
+          <header className="app-top">
+            <button type="button" className="brand-group" onClick={() => navigate("dashboard")}>
+              <span className="brand-mark">
+                <IconVault size={16} />
+              </span>
+              <span className="brand-name">Citax Vault</span>
+            </button>
+            {walletBar}
+          </header>
+        )}
         {view === "dashboard" && activeVault && (
           <Dashboard
             vaults={vaults}
@@ -399,6 +374,7 @@ export default function App() {
             onOpenAudit={(vid) => navigate("audit", vid)}
             onOpenInbox={() => navigate("proposals")}
             onOpenPayroll={() => navigate("payroll")}
+            walletBar={walletBar}
           />
         )}
 
@@ -422,6 +398,7 @@ export default function App() {
             onClaimStream={handleClaimStream}
             onCreateEscrow={handleCreateEscrow}
             onSettleEscrow={handleSettleEscrow}
+            onCreateProposal={handleCreateProposal}
           />
         )}
 
@@ -457,41 +434,26 @@ export default function App() {
         )}
       </main>
 
-      {/* Native PWA Mobile Bottom Bar */}
-      <nav className="mobile-nav" aria-label="Navegación móvil">
-        <button
-          type="button"
-          className={`mobile-tab ${view === "dashboard" ? "active" : ""}`}
-          onClick={() => navigate("dashboard")}
-        >
-          <IconHome size={18} />
-          <span>Inicio</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-tab ${view === "proposals" ? "active" : ""}`}
-          onClick={() => navigate("proposals")}
-        >
-          <IconPullRequest size={18} />
-          <span>Firmas</span>
-          {pendingForActive > 0 && <span className="mobile-badge">{pendingForActive}</span>}
-        </button>
-        <button
-          type="button"
-          className={`mobile-tab ${view === "payroll" ? "active" : ""}`}
-          onClick={() => navigate("payroll")}
-        >
-          <IconStream size={18} />
-          <span>Pagos</span>
-        </button>
-        <button
-          type="button"
-          className={`mobile-tab ${view === "vaults" ? "active" : ""}`}
-          onClick={() => navigate("vaults")}
-        >
-          <IconVault size={18} />
-          <span>Bóvedas</span>
-        </button>
+      <nav className="mobile-nav" aria-label="Navegación principal">
+        {TABS.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`mobile-tab ${view === id ? "active" : ""}`}
+            aria-current={view === id ? "page" : undefined}
+            onClick={() => navigate(id)}
+          >
+            <span className="nav-icon">
+              <Icon size={22} />
+            </span>
+            <span>{label}</span>
+            {id === "proposals" && pendingForActive > 0 && (
+              <span className="mobile-badge" aria-label={`${pendingForActive} por firmar`}>
+                {pendingForActive}
+              </span>
+            )}
+          </button>
+        ))}
       </nav>
     </div>
   );

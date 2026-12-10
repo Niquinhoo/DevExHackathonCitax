@@ -7,6 +7,7 @@ import {
   shortHash,
   type VaultPreset,
 } from "../lib/citaxProtocol";
+import { errorMessage, liveBlocker, liveCreateVault, saveVaultDeployment } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import {
   IconAudit,
@@ -55,6 +56,7 @@ export function CreateVault({
   const [allowListRaw, setAllowListRaw] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [step, setStep] = useState("");
 
   function openPreset(next: VaultPreset) {
     setPreset(next);
@@ -120,13 +122,33 @@ export function CreateVault({
 
     setSubmitting(true);
     try {
+      let deployment = null;
+      if (walletSession && !liveBlocker(walletSession)) {
+        // Live: WalletConfig + Smart Wallet mint, then register the real script address.
+        const live = await liveCreateVault(
+          walletSession,
+          { members: members.map((m) => m.key_hash.trim().toLowerCase()), threshold, rules: payload.rules ?? {} },
+          setStep,
+        );
+        deployment = live.deployment;
+        Object.assign(payload, {
+          wallet_address: live.address,
+          wallet_policy: live.walletPolicy,
+          wallet_token_name: live.deployment.walletTokenName,
+          settings_policy: live.settingsPolicy,
+          admin_key_hash: live.deployment.adminKeyHash,
+          tx_hash: live.txHash,
+        });
+      }
       const created = await onCreateVault(payload);
+      if (deployment) saveVaultDeployment(created.id, deployment);
       setPreset(null);
       onCreatedSuccess(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setSubmitting(false);
+      setStep("");
     }
   }
 
@@ -144,7 +166,7 @@ export function CreateVault({
       {/* Existing Vaults */}
       <section className="section-card">
         <div className="section-card-head">
-          <span className="section-card-title">Cuentas activas ({vaults.length})</span>
+          <h2 className="section-card-title">Cuentas activas ({vaults.length})</h2>
         </div>
         {vaults.map((v) => {
           const isCurrent = v.id === activeVaultId;
@@ -167,8 +189,8 @@ export function CreateVault({
                       </span>
                     )}
                   </span>
-                  <span className="row-sub mono">
-                    {v.threshold}/{v.members.length} firmas · {shortHash(v.wallet_address, 12, 8)}
+                  <span className="row-sub">
+                    {v.threshold} de {v.members.length} firmas · {shortHash(v.wallet_address, 12, 8)}
                   </span>
                 </div>
               </div>
@@ -177,8 +199,8 @@ export function CreateVault({
                 className="btn btn-sm"
                 onClick={() => onOpenAudit(v.id)}
               >
-                <IconAudit size={13} />
-                /audit
+                <IconAudit size={14} />
+                Auditar
               </button>
             </div>
           );
@@ -187,7 +209,9 @@ export function CreateVault({
 
       {/* 3 Presets in 1 Click */}
       <div className="stack-sm">
-        <span className="kicker">Crear nueva bóveda · 1 clic</span>
+        <div className="section-card-head">
+          <h2 className="section-card-title">Crear una bóveda</h2>
+        </div>
         <div className="grid-3">
           {VAULT_PRESETS.map((item) => (
             <button
@@ -233,7 +257,7 @@ export function CreateVault({
             <div className="row-between">
               <div>
                 <span className="kicker">{preset.kicker}</span>
-                <h2 style={{ fontSize: 18 }}>{preset.name}</h2>
+                <h2>{preset.name}</h2>
               </div>
               <button
                 type="button"
@@ -361,6 +385,12 @@ export function CreateVault({
               </div>
             </details>
 
+            <p className={`mode-line${liveBlocker(walletSession) ? "" : " live"}`}>
+              {liveBlocker(walletSession)
+                ? `Modo demo: ${liveBlocker(walletSession)}`
+                : "Se crea on-chain en dos transacciones: configuración de firmantes y bóveda."}
+            </p>
+            {step && <div className="note-box">{step}</div>}
             {error && <div className="note-box danger">{error}</div>}
 
             <button type="submit" className="btn btn-primary" disabled={submitting}>

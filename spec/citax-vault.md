@@ -1,0 +1,247 @@
+# Citax Vault Protocol Specification
+
+> Protocol specification for **Citax Vault** (team **Citax**, Cardano DevX Hackathon 2026):
+> Programmable Multisig Treasury, Business Smart Accounts, Streaming Payroll, and Milestone Escrow on Cardano.
+>
+> Built with `cardano-init` and composed with IOG's `ContractsLibrary` (`v0.2.0`).
+
+---
+
+## 1. Overview
+
+**Citax Vault** addresses two critical gaps identified in the AlphaGrowth Cardano DeFi Audit:
+- **Multisig & Treasury (43.8 / 100):** Teams (Catalyst recipients, DAOs, Web3 startups) need an M-of-N shared treasury with verifiable spending policies, linear payroll streaming, and milestone-based contractor payouts.
+- **Business Smart Accounts / Wallets (50.0 / 100):** Organizations need delegated operating accounts ("corporate cards") where an operator can spend with 1 signature under strict on-chain guardrails (per-tx limit, rolling period limit, cooldown window, recipient allowlist, fee cap) controlled by the company's admin.
+
+The protocol **composes** three precompiled, standardized building blocks from `ContractsLibrary` (`v0.2.0`) with **two new custom Aiken validators** built for this hackathon:
+
+| Component | Source | Role |
+|---|---|---|
+| **Settings** (`settingsScript`) | `ContractsLibrary` (Use) | Two distinct deployments: (1) **ProtocolSettings** (global pause switch + fee parameters), (2) per-vault **WalletConfig** (`members`, `threshold`). |
+| **Smart Wallet** (`smart_wallet` + built-in `withdraw-0` rules) | `ContractsLibrary` (Use & Compose) | Base M-of-N vault + pluggable spending rules (`lovelace_spending_limit`, `lovelace_spending_period_limit`, `spending_window`, `full_recipient_allow_list`, `fee_cap`). |
+| **Linear Vesting** (`vesting`) | `ContractsLibrary` (Use & Compose) | Continuous linear payroll streams funded directly from a Smart Wallet or user wallet; claimable by beneficiary, recoverable after `recoveryTime`. |
+| **`protocol_fee_guard`** (`withdraw` + `publish`) | **New — Custom Aiken** | Custom `Smart Wallet` `withdraw-0` spender rule that reads `ProtocolSettings` as a reference input, enforces `!pause_protocol`, and guarantees protocol fee payment on net outflows with anti-double-satisfaction tagging. |
+| **`milestone_escrow`** (`spend`) | **New — Custom Aiken** | Milestone-based contractor escrow validator with approval/refund lifecycle, deadline validation, `ProtocolSettings` pause/fee enforcement, and anti-double-satisfaction output tagging. |
+
+---
+
+## 2. Actors
+
+| Actor | Role |
+|---|---|
+| **Protocol Admin** | Owns the global `ProtocolSettings` instance; can propose and apply updates to `pause_protocol`, `fee_bps`, `min_fee_lovelace`, and `fee_collector` (subject to `applyDelay` timelock). |
+| **Vault Admin / Founders** | Creates a Main Treasury (`threshold = M` of `N`) and optional Operating Smart Accounts (`threshold = 1` with strict spending rules). Owns the vault's `WalletConfig` Settings and can call `UpdatePermissions` / `Close`. |
+| **Treasury Signer (Member)** | Holds one of the `members` verification keys in `WalletConfig`. Co-signs spend proposals (sequential partial signing coordinated off-chain by `api-rust`). |
+| **Operator (Smart Account User)** | Sole member (`threshold = 1`) of a delegated Operating Smart Account; can spend autonomously within on-chain `withdraw-0` limits configured by the Vault Admin. |
+| **Employee / Beneficiary** | Receives a `Vesting` payroll stream; can claim vested funds at any time after `startTime`. |
+| **Contractor (Payee)** | Named payee of a `milestone_escrow` UTxO; receives escrowed funds (minus protocol fee) upon approval. |
+| **Arbiter** | Designated reviewer in a `milestone_escrow` UTxO who (along with `payer`) can approve milestone payout. |
+
+---
+
+## 3. Assets & Identifiers
+
+1. **Protocol Settings NFT** (`protocol_settings_policy`, `SETTINGS_TOKEN_NAME = "73657474696e6773"`):
+   - One-shot NFT minted by `ContractsLibrary` `settingsScript` (`launchParts`).
+   - Authenticates the single global `ProtocolSettings` UTxO.
+   - Its `policyId` and `tokenName` are compiled into `protocol_fee_guard` and `milestone_escrow` parameters (never trusted from a datum or redeemer).
+2. **Wallet Config Settings NFT** (`wallet_settings_policy`, `SETTINGS_TOKEN_NAME`):
+   - One-shot NFT per vault, minted by `settingsScript` (untyped variant, required because `WalletConfig` has 2 fields: `members` and `threshold` — verified against `@contracts-library/meshjs@0.2.0`).
+   - Authenticates that vault's `WalletConfig { members, threshold }`.
+3. **Smart Wallet NFT** (`wallet_policy`, `wallet_token_name`):
+   - One-shot NFT per vault, minted by `smart_wallet` (`walletMintParts`).
+   - Authenticates the vault's single state UTxO carrying its `WalletDatum { spenders, depositors }` and locked ADA/native assets.
+
+---
+
+## 4. Data Types & Validators
+
+### 4.1 Global `ProtocolSettings` (stored in `SettingsDatum.current`)
+
+Stored in a `ContractsLibrary` `settingsScript` UTxO:
+
+```aiken
+pub type ProtocolSettings {
+  pause_protocol: Bool,
+  fee_bps: Int,               // Basis points: 0..500 (0% to 5%, e.g. 50 = 0.50%)
+  min_fee_lovelace: Int,      // Minimum fee when fee_bps > 0 (e.g. 1_000_000 = 1 ADA for min-UTxO)
+  fee_collector: Address,     // Destination address for protocol revenue
+}
+```
+
+- **Bounds invariant (checked on-chain when reading):** `fee_bps >= 0 && fee_bps <= 500`, `min_fee_lovelace >= 0`.
+- **Pause invariant:** While `pause_protocol == True`, both `protocol_fee_guard` spends and `milestone_escrow` approvals fail. Note: `milestone_escrow` refunds after `deadline` remain allowed even when paused so user funds can never be trapped permanently!
+
+---
+
+### 4.2 Custom Validator 1: `protocol_fee_guard` (`on-chain/validators/protocol_fee_guard.ak`)
+
+A custom **CIP-69 `withdraw-0` spender rule** for `ContractsLibrary` `Smart Wallet`.
+
+#### Parameters
+- `wallet_policy: PolicyId` — Policy ID (= script hash) of the pinned `Smart Wallet`.
+- `wallet_token_name: AssetName` — Asset name of the pinned `Smart Wallet`'s identifying NFT.
+- `settings_policy: PolicyId` — Policy ID of the global `ProtocolSettings` NFT.
+- `settings_token_name: AssetName` — Asset name of the global `ProtocolSettings` NFT (`"73657474696e6773"`).
+
+#### Anti-Double-Satisfaction Output Tag
+```aiken
+pub type FeeTag {
+  wallet_policy: PolicyId,
+  wallet_token_name: AssetName,
+}
+```
+
+#### Handler 1: `withdraw(_redeemer: Data, _account: Credential, tx: Transaction)`
+Runs automatically on every `Spend` of the pinned `Smart Wallet`:
+1. **Read global settings:** Locate the unique reference input holding `1` of `(settings_policy, settings_token_name)` and decode `SettingsDatum.current` as `ProtocolSettings`.
+2. **Enforce live protocol:** Require `!settings.pause_protocol` and `settings.fee_bps >= 0 && settings.fee_bps <= 500`.
+3. **Locate authenticated wallet input & continuation output:**
+   - Find the unique input in `tx.inputs` holding `1` of `(wallet_policy, wallet_token_name)` → `in_lovelace`.
+   - Find the unique output in `tx.outputs` at the same address holding `1` of `(wallet_policy, wallet_token_name)` → `out_lovelace`.
+   - Compute `net_outflow = in_lovelace - out_lovelace`.
+4. **Enforce fee payment:**
+   - If `settings.fee_bps == 0 || net_outflow <= 0`: pass (zero-fee mode or token-only outflow).
+   - Otherwise, compute:
+     `raw_fee = net_outflow * settings.fee_bps / 10_000`
+     `expected_fee = max(settings.min_fee_lovelace, raw_fee)`
+   - Require that there exists an output in `tx.outputs` with:
+     - `output.address == settings.fee_collector`
+     - `lovelace_of(output.value) >= expected_fee`
+     - `output.datum == InlineDatum(FeeTag { wallet_policy, wallet_token_name })`
+
+> **Why `FeeTag`?** If a single transaction ever spends from two different Smart Wallets that both use `protocol_fee_guard`, each wallet checks for an output tagged with its own `(wallet_policy, wallet_token_name)`, completely preventing **double satisfaction**.
+
+#### Handler 2: `publish(_redeemer: Data, cert: Certificate, tx: Transaction)`
+Required by Conway / CIP-69 and `ContractsLibrary` `Smart Wallet`:
+- On `RegisterCredential { credential: Script(own_hash), .. }`:
+  - Allowed only if the transaction either mints `+1` of `(wallet_policy, wallet_token_name)` (`Smart Wallet` `Mint`) OR spends the authenticated wallet UTxO (`Smart Wallet` `UpdatePermissions`) AND the continuation output's `WalletDatum.spenders` contains `own_hash`.
+- On `UnregisterCredential { credential: Script(own_hash), .. }`:
+  - Allowed only if the transaction either burns `-1` of `(wallet_policy, wallet_token_name)` (`Smart Wallet` `Close`) OR spends the authenticated wallet UTxO (`Smart Wallet` `UpdatePermissions`) AND the continuation output's `WalletDatum.spenders` does **not** contain `own_hash` (preventing a `Spend` transaction from unregistering the guard).
+- Any other certificate fails.
+
+---
+
+### 4.3 Custom Validator 2: `milestone_escrow` (`on-chain/validators/milestone_escrow.ak`)
+
+A spending validator for deliverable-based contractor payouts funded from a Smart Wallet or user wallet.
+
+#### Parameters
+- `settings_policy: PolicyId` — Policy ID of the global `ProtocolSettings` NFT.
+- `settings_token_name: AssetName` — Asset name of the global `ProtocolSettings` NFT.
+
+#### Datum (`EscrowDatum`)
+```aiken
+pub type EscrowDatum {
+  payer: VerificationKeyHash,       // Who funded / can approve or refund after deadline
+  payee: Address,                   // Contractor address receiving payout
+  arbiter: VerificationKeyHash,     // Reviewer who can also approve payout
+  amount_lovelace: Int,             // Principal locked (must be > 0)
+  deadline: Int,                    // POSIX ms after which payer can refund
+  milestone_hash: ByteArray,        // SHA-256 / Blake2b hash of milestone spec or ID
+}
+```
+
+#### Redeemer (`EscrowRedeemer`)
+```aiken
+pub type EscrowRedeemer {
+  Approve
+  Refund
+}
+```
+
+#### Anti-Double-Satisfaction Output Tag
+```aiken
+pub type EscrowPayoutTag {
+  escrow_ref: OutputReference,      // Exact OutputReference of the spent escrow UTxO
+}
+```
+
+#### Rules (`spend(datum_opt, redeemer, own_ref, tx)`)
+Expect `Some(datum) = datum_opt`, `datum.amount_lovelace > 0`, and find `own_input` in `tx.inputs` matching `own_ref` (`locked_lovelace = lovelace_of(own_input.output.value)`).
+
+| Redeemer | Must hold |
+|---|---|
+| **`Approve`** | 1. Read `ProtocolSettings` from the authenticated reference input.<br>2. Require `!settings.pause_protocol` and `0 <= settings.fee_bps <= 500`.<br>3. Require signature from `datum.payer` **OR** `datum.arbiter` (`extra_signatories`).<br>4. Compute fee on `datum.amount_lovelace`: `fee = if settings.fee_bps == 0 { 0 } else { max(settings.min_fee_lovelace, datum.amount_lovelace * settings.fee_bps / 10_000) }`, capped so `payout = datum.amount_lovelace - fee > 0`.<br>5. Require an output to `datum.payee` with `lovelace >= payout` and `InlineDatum(EscrowPayoutTag { escrow_ref: own_ref })`.<br>6. If `fee > 0`, require an output to `settings.fee_collector` with `lovelace >= fee` and `InlineDatum(EscrowPayoutTag { escrow_ref: own_ref })`. |
+| **`Refund`** | 1. Require signature from `datum.payer` (`extra_signatories`).<br>2. Require validity range lower bound `>= datum.deadline` (strictly checks **lower bound**, never upper bound!).<br>3. Does **NOT** fail if `pause_protocol == True` (user escape hatch: funds can never be locked forever by admin pause). |
+
+---
+
+### 4.4 Composed `ContractsLibrary` Validators (Precompiled in `@contracts-library/meshjs@0.2.0`)
+
+1. **`Smart Wallet`** (`smartWalletScript`, `walletMintParts`, `walletDepositParts`, `walletSpendParts`, `walletUpdatePermissionsParts`, `walletCloseParts`):
+   - **Main Treasury mode:** `WalletConfig { members: [founder1, founder2, founder3], threshold: 2 }`.
+   - **Operating Smart Account mode:** `WalletConfig { members: [operator], threshold: 1 }`, `admin: founderKey`, guarded by built-in `withdraw-0` rules (`lovelaceSpendingLimitScript`, `lovelaceSpendingPeriodLimitScript`, `spendingWindowScript`, `fullRecipientAllowListScript`, `feeCapScript`) + our custom `protocol_fee_guard`.
+2. **`Linear Vesting`** (`vestingScript`, `lockParts`, `claimParts`, `cancelParts`):
+   - Used for continuous employee payroll streams.
+   - `VestingDatum { beneficiary, locker, vesting, startTime, endTime, recoveryTime }` with `startTime < endTime < recoveryTime`.
+3. **`Settings`** (`settingsScript`, `launchParts`, `proposeParts`, `applyParts`, `closeParts`):
+   - Untyped `settingsScript` used for both `ProtocolSettings` and each vault's `WalletConfig`.
+
+---
+
+## 5. Core Transactions
+
+### 5.1 Launch Global `ProtocolSettings` (One-time setup per network)
+- **Inputs:** Admin seed UTxO + funding.
+- **Mint:** `+1` `(protocol_settings_policy, "73657474696e6773")`.
+- **Outputs:** `ProtocolSettings` UTxO with inline `SettingsDatum { current: ProtocolSettings, next: None, nextApply: None }`.
+
+### 5.2 Create Vault (Main Treasury OR Operating Smart Account)
+- **Step A (Launch WalletConfig Settings):** `launchParts` with `settingsScript` holding `WalletConfig { members, threshold }`.
+- **Step B (Mint Smart Wallet):** `walletMintParts` with:
+  - `registerScripts`: selected built-in rules (e.g. `lovelaceSpendingLimit`, `lovelaceSpendingPeriodLimit`, `fullRecipientAllowList`, `feeCap`) + our custom `protocol_fee_guard`.
+  - `datum`: initial `WalletDatum { spenders, depositors }`.
+
+### 5.3 Deposit to Vault
+- `walletDepositParts`: adds ADA/tokens to the vault UTxO, preserving `spenders` and NFT.
+
+### 5.4 Direct Spend from Vault (M-of-N Multisig OR 1-of-1 Smart Account)
+- **Inputs:** Vault UTxO (+ payer fee UTxO).
+- **Reference inputs:** Vault's `WalletConfig` Settings UTxO + Global `ProtocolSettings` UTxO.
+- **Withdrawals (withdraw-0):** All registered `spenders` including `protocol_fee_guard`.
+- **Signers:** At least `threshold` keys from `WalletConfig.members` (collected sequentially via `partialSign = true` through `api-rust` when `threshold > 1`).
+- **Validity range:** `[validFrom, validUntil]` (finite upper bound required when stateful rules like `spending_window` / `lovelace_spending_period_limit` are active; 30-min window for multisig coordination).
+- **Outputs:**
+  1. Payout to recipient (`payoutAddress`, `payoutAmount`).
+  2. Protocol fee output to `settings.fee_collector` with `InlineDatum(FeeTag)` (when `fee_bps > 0`).
+  3. Vault continuation UTxO keeping the Wallet NFT and updated stateful `WalletDatum`.
+
+### 5.5 Atomic Fund Payroll (`Smart Wallet` → `Linear Vesting`)
+- **Single atomic transaction** composing `Smart Wallet` spend + `Vesting` `lockParts` + `protocol_fee_guard`:
+  - Spends from the vault (requires M-of-N approval + satisfies all spending rules + pays `FeeTag` output).
+  - Creates the `Vesting` UTxO directly at `vestingScriptAddress` with `InlineDatum(VestingDatum)`.
+  - Preserves vault continuation UTxO.
+
+### 5.6 Claim Payroll (`Linear Vesting`)
+- `claimParts`: employee signs with `beneficiary` key, `validFrom = chainTime`, receives linearly vested amount, and returns the unvested remainder to `vestingScriptAddress` (until fully vested).
+
+### 5.7 Atomic Fund Milestone Escrow (`Smart Wallet` → `milestone_escrow`)
+- Spends from the vault (or directly from a user wallet) to lock `amount_lovelace` at `milestone_escrow` address with `InlineDatum(EscrowDatum)`.
+
+### 5.8 Approve / Refund Milestone Escrow
+- **Approve:** `payer` or `arbiter` signs, attaches `ProtocolSettings` reference input, pays contractor (`EscrowPayoutTag`) + protocol fee (`EscrowPayoutTag`).
+- **Refund:** `payer` signs after `deadline` (`validFrom >= deadline`), recovers locked funds even if protocol is paused.
+
+---
+
+## 6. Security Invariants & Threat Model
+
+| # | Threat | Mitigation in Citax Vault |
+|---|---|---|
+| 1 | **Double Satisfaction** (spending 2 vaults or 2 escrows with 1 payout/fee output) | Both `protocol_fee_guard` (`FeeTag { wallet_policy, wallet_token_name }`) and `milestone_escrow` (`EscrowPayoutTag { escrow_ref }`) bind payout and fee outputs with unique inline datum tags. |
+| 2 | **Fake Settings / Fee Bypass** (attacker supplies fake Settings UTxO with `fee_bps = 0` or `pause = False`) | `settings_policy` and `settings_token_name` are **compile-time validator parameters**, authenticated by the one-shot Settings NFT. |
+| 3 | **Unauthorized Rule Deregistration** (attacker unregisters `protocol_fee_guard` during a `Spend`) | `protocol_fee_guard.publish` only permits `UnregisterCredential` when the Wallet NFT is burned (`Close`) or removed from the continuation `WalletDatum.spenders` (which requires `Smart Wallet` `admin` authorization via `UpdatePermissions`). |
+| 4 | **Wrong End of Validity Window** (early refund using `upper_bound` instead of `lower_bound`) | `milestone_escrow` `Refund` strictly verifies `finite_lower_bound >= datum.deadline`. |
+| 5 | **Admin Lockout / Trapped Funds** (malicious or accidental global pause traps escrowed money) | `milestone_escrow` `Refund` deliberately bypasses `pause_protocol` once `deadline` passes. |
+| 6 | **Compromised Operator Key** (employee or bot tries to drain company funds) | Operating Smart Accounts isolate small budgets with `threshold = 1` + on-chain `lovelace_spending_limit`, `lovelace_spending_period_limit`, `spending_window`, and `full_recipient_allow_list` that only the `admin` can change. |
+| 7 | **Excessive Fee Extraction** (compromised protocol admin sets 100% fee) | Hard on-chain cap `fee_bps <= 500` (max 5%) enforced in both `protocol_fee_guard` and `milestone_escrow`. |
+
+---
+
+## 7. Out of Scope (MVP — 3-Day Hackathon)
+
+- Full DAO token-weighted voting UI (the protocol is designed so a `DAO` credential from `ContractsLibrary` can replace the key-based `admin` post-hackathon without changing validator architecture).
+- Fiat on/off-ramps or custodial key management (100% non-custodial CIP-30).
+- Multi-asset native token fees in `protocol_fee_guard` (MVP charges fees in lovelace/ADA; native tokens can still be held/transferred in vaults and vesting schedules).
+- Mainnet deployment (MVP deploys and runs end-to-end on **Cardano Preprod** + local **Yaci DevKit** devnet).

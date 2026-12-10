@@ -109,8 +109,8 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
           beneficiary: { kind: "key", hash: await key(employee) },
           amountLovelace: 100n * ADA,
           startTime: now,
-          endTime: now + 40_000,
-          recoveryTime: now + 80_000,
+          endTime: now + 15_000,
+          recoveryTime: now + 60_000,
         },
         { signers: [members[0]!, members[1]!], ttlMs: TTL },
       );
@@ -122,7 +122,7 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
       expect(payroll.fee).toBe(1_500_000n);
 
       // 5. Employee claims after the stream ends.
-      await waitUntil(provider, now + 41_000);
+      await waitUntil(provider, now + 16_000);
       const [stream] = await findPayrolls(provider, 0, await key(employee));
       expect(stream).toBeDefined();
       await send(await buildClaimPayrollTx({ provider, wallet: employee, network }, stream!.utxo), employee);
@@ -157,7 +157,7 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
           { ...escrowTerms, payer: { kind: "key", hash: members[0]! }, deadline, amountLovelace: 10n * ADA },
         ),
       );
-      const proposal = await settings.propose({ paused: true });
+      const proposal = await settings.propose({ paused: true }, undefined, 20_000);
       await send(proposal.built);
       await waitUntil(provider, proposal.applyAfter);
       await send(await settings.apply());

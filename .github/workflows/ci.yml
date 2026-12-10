@@ -2,14 +2,33 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "on-chain/**"
+      - "off-chain/**"
+      - "devnet/**"
+      - "Justfile"
+      - ".github/workflows/ci.yml"
   push:
     branches: [main]
+    paths:
+      - "on-chain/**"
+      - "off-chain/**"
+      - "devnet/**"
+      - "Justfile"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      run_e2e:
+        description: "Run Yaci devnet E2E test"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 # Same toolchain versions as .devcontainer/Dockerfile.
@@ -21,8 +40,13 @@ env:
 jobs:
   build-test:
     name: Build + unit tests (on-chain, off-chain)
+    # Skip re-running when an unrelated label is added to a PR.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' ||
+      github.event.label.name == 'e2e'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,25 +54,69 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: off-chain/package-lock.json
+      - name: Cache aiken and just
+        id: cache-tools
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin
+          key: tools-${{ runner.os }}-aiken-${{ env.AIKEN_VERSION }}-just-${{ env.JUST_VERSION }}
       - name: Install aiken and just
+        if: steps.cache-tools.outputs.cache-hit != 'true'
         run: |
+          mkdir -p "$HOME/.local/bin"
           curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
+            | tar -xz --strip-components=1 -C "$HOME/.local/bin" aiken-x86_64-unknown-linux-musl/aiken
           curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin just
-          aiken --version && just --version
+            | tar -xz -C "$HOME/.local/bin" just
+      - name: Add local tools to PATH
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/aiken" --version
+          "$HOME/.local/bin/just" --version
+      - name: Cache Aiken packages
+        uses: actions/cache@v4
+        with:
+          path: on-chain/build/packages
+          key: aiken-pkgs-${{ runner.os }}-${{ env.AIKEN_VERSION }}-${{ hashFiles('on-chain/aiken.toml', 'on-chain/aiken.lock') }}
+      - name: Cache off-chain node_modules
+        id: cache-offchain-nm
+        uses: actions/cache@v4
+        with:
+          path: off-chain/node_modules
+          key: off-chain-nm-${{ runner.os }}-node22-${{ hashFiles('off-chain/package-lock.json') }}
+      - name: Install off-chain dependencies
+        if: steps.cache-offchain-nm.outputs.cache-hit != 'true'
+        run: npm --prefix off-chain ci --no-fund --no-audit
+      - name: Mark restored node_modules fresh for Justfile
+        if: steps.cache-offchain-nm.outputs.cache-hit == 'true'
+        run: touch off-chain/node_modules
       - name: Build (blueprint first, then off-chain)
         run: just build
       - name: On-chain tests
         run: just test-on-chain
       - name: Off-chain tests (devnet E2E skips here)
         run: just test-off-chain
+      - name: Upload blueprint for E2E
+        if: >-
+          github.event_name == 'push' ||
+          (github.event_name == 'workflow_dispatch' && inputs.run_e2e) ||
+          (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'e2e'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: plutus-blueprint
+          path: blueprint/plutus.json
+          retention-days: 1
 
+  # Heavy devnet E2E runs on push to main, manual dispatch, or PRs labeled `e2e`.
   e2e-devnet:
     name: E2E on Yaci devnet
     needs: build-test
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_e2e) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'e2e'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,20 +124,44 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: off-chain/package-lock.json
-      - name: Install aiken, just and yaci-devkit
+      - name: Download blueprint from build-test
+        uses: actions/download-artifact@v4
+        with:
+          name: plutus-blueprint
+          path: blueprint
+      - name: Restore off-chain node_modules
+        id: cache-offchain-nm
+        uses: actions/cache@v4
+        with:
+          path: off-chain/node_modules
+          key: off-chain-nm-${{ runner.os }}-node22-${{ hashFiles('off-chain/package-lock.json') }}
+      - name: Install off-chain dependencies
+        if: steps.cache-offchain-nm.outputs.cache-hit != 'true'
+        run: npm --prefix off-chain ci --no-fund --no-audit
+      - name: Bundle blueprint
+        run: npm --prefix off-chain run bundle-blueprint
+      - name: Cache yaci-devkit CLI and downloaded node/store binaries
+        id: cache-yaci
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/yaci-devkit
+            ~/.yaci-cli/bin
+            ~/.yaci-cli/share
+            ~/.yaci-cli/components
+          key: yaci-devkit-${{ runner.os }}-${{ env.YACI_DEVKIT_VERSION }}
+      - name: Install yaci-devkit
+        if: steps.cache-yaci.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
-          curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin just
-          npm install -g --fetch-retries=5 --fetch-timeout=600000 "@bloxbean/yaci-devkit@${YACI_DEVKIT_VERSION}"
-      - name: Build blueprint and off-chain deps
-        run: |
-          just build-on-chain
-          npm --prefix off-chain ci --no-fund --no-audit
-          npm --prefix off-chain run bundle-blueprint
+          mkdir -p "$HOME/.cache/yaci-devkit"
+          npm install --prefix "$HOME/.cache/yaci-devkit" --no-fund --no-audit \
+            --fetch-retries=5 --fetch-timeout=600000 \
+            "@bloxbean/yaci-devkit@${YACI_DEVKIT_VERSION}"
+      - name: Add yaci-devkit to PATH
+        run: echo "$HOME/.cache/yaci-devkit/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Start devnet
         run: |
+          rm -rf "$HOME/.yaci-cli/local-clusters" "$HOME/.yaci-cli/yaci-cli.pid"
           nohup yaci-devkit up --enable-yaci-store > yaci.log 2>&1 &
           for i in $(seq 1 90); do
             if curl -fs http://localhost:8080/api/v1/blocks/latest >/dev/null \
@@ -89,3 +181,16 @@ jobs:
       - name: Devnet log on failure
         if: failure()
         run: tail -n 120 yaci.log
+      - name: Stop devnet and clean ephemeral cluster state
+        if: always()
+        run: |
+          pid_file="$HOME/.yaci-cli/yaci-cli.pid"
+          if [ -f "$pid_file" ]; then
+            pid="$(cat "$pid_file")"
+            if ps -p "$pid" -o comm= 2>/dev/null | grep -q yaci-cli; then
+              kill "$pid" 2>/dev/null || true
+            fi
+            rm -f "$pid_file"
+          fi
+          pkill -f "$HOME/.yaci-cli/" 2>/dev/null || true
+          rm -rf "$HOME/.yaci-cli/local-clusters" "$HOME/.yaci-cli/logs"

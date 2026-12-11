@@ -351,3 +351,28 @@ Every protocol guarantee is traced below to automated tests across **93 Aiken te
 - Fiat on/off-ramps or custodial key management (100% non-custodial CIP-30).
 - Multi-asset native token fees in `protocol_fee_guard` (MVP charges fees in lovelace/ADA; native tokens can still be held/transferred in vaults and vesting schedules).
 - Mainnet deployment (MVP deploys and runs end-to-end on **Cardano Preprod** + local **Yaci DevKit** devnet).
+
+---
+
+## 8. Roadmap to Mainnet & DAO Governance
+
+### 8.1 Transitioning `ProtocolSettings` to `ContractsLibrary DAO` Governance (Zero Validator Rewrite)
+
+In the Hackathon MVP on Preprod, `ProtocolSettings` (`fee_bps`, `min_fee_lovelace`, `fee_collector`, `pause_protocol`) is authorized by a single admin key with `applyDelay = 0` for rapid testing. Because `ContractsLibrary`'s `Settings` primitive accepts any pluggable authorization `Credential`, mainnet decentralization requires **zero changes to `protocol_fee_guard.ak` or `milestone_escrow.ak`**:
+
+1. **Phase 1 (Pre-Mainnet / Launch):** Deploy `ProtocolSettings` with a **3-of-5 security council Smart Wallet** as the `Settings` authorization credential and a mandatory **`applyDelay = 48h` timelock** (`propose → 48h public notice → apply`), giving every treasury team time to audit any fee or pause change before it activates.
+2. **Phase 2 (DAO Governance via `ContractsLibrary DAO`):** Migrate `ProtocolSettings` authority to a **`ContractsLibrary DAO`** credential so protocol stakeholders vote on-chain on:
+   - Adjusting `fee_bps` (always bounded by the immutable on-chain ceiling `<= 500 bps` / 5%),
+   - Updating `fee_collector` (e.g., routing protocol fees to a community-governed DAO treasury),
+   - Triggering or lifting `pause_protocol` (while `milestone_escrow.Refund` always remains pause-immune after `deadline`).
+3. **Emergency Guardian (Asymmetric Safety):** Optionally pair the DAO with a scoped pause-only guardian while keeping `unpause` and fee changes strictly behind DAO quorum + timelock.
+
+### 8.2 Mainnet Engineering Milestones
+
+| Milestone | Scope | Status |
+|---|---|---|
+| **M0 — Hackathon MVP (Dec 2026)** | `protocol_fee_guard`, `milestone_escrow`, 95 Aiken tests (1,085 checks), **CIP-33 5-guardrail vault live on Preprod (`1,456 B` mint / `1,656 B` spend)**, Mini MCP Server, Rust coordinator, Cloudflare Workers PWA | **Done** |
+| **M1 — External Audit & Library Pin (Q1 2027)** | Independent Aiken audit of `protocol_fee_guard.ak`, `milestone_escrow.ak`, and the stable `ContractsLibrary v1.x` release; formal property proofs for `V1–V14` | Planned |
+| **M2 — Stablecoin Payroll & Native SPO Staking (Q1–Q2 2027)** | Multi-asset (`USDM`/`DJED`) protocol fee support, `payroll_stream_guard` datum validation (closing `V12`), and one-click SPO delegation for self-funding treasuries | Planned |
+| **M3 — Mainnet Launch & Catalyst Cohort (Q2 2027)** | Mainnet deployment under 3-of-5 timelocked `ProtocolSettings` → `ContractsLibrary DAO` governance, onboarding first 10 Project Catalyst funded teams | Planned |
+

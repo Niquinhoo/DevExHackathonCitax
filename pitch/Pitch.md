@@ -54,9 +54,10 @@
   - Adds **two custom Plutus V3 Aiken validators**:
     1. `protocol_fee_guard` (`withdraw` + CIP-69 `publish`) — enforces global pause and `0.50%` protocol fee (`1.5 ADA` min-UTxO floor, immutable `5%` hard cap).
     2. `milestone_escrow` (`spend`) — pluggable `Credential` (`payer` / `arbiter`), exact locked-value check, `payee == fee_collector` hardening, and **pause-immune `Refund` escape hatch** after `deadline`.
-- **Verification & Real L1 Findings:**
-  - **124 automated tests** across all stacks: **93 Aiken tests** (83 unit + 10 property/fuzz = **1,083 checks**, 0 warnings), **24 off-chain Vitest + Yaci DevKit E2E**, **7 Rust Cargo tests**, and **0 `oxlint` warnings** in CI.
-  - **16 KB L1 Tx Size Discovery:** Registering `Smart Wallet` + `protocol_fee_guard` + all 5 rules inline reached `20,013 bytes` (`TX_TOO_LARGE > 16,384 B`). We engineered an L1-safe inline profile (`<= 2` extra rules + `protocol_fee_guard` = `13,856 bytes`, verified live on Preprod), with **CIP-33 Reference Scripts** planned for Q1 2027 to unlock 5+ simultaneous rules.
+- **Verification & Real L1 Engineering (SOLVED LIVE ON PREPROD):**
+  - **150+ automated tests** across all 4 stacks: **95 Aiken tests** (85 unit + 10 property/fuzz = **1,085 checks**, 0 warnings), **32+ off-chain Vitest + Yaci DevKit E2E (positive + negative)**, **10 Rust Cargo tests**, **14 frontend Vitest**, and **0 `oxlint` warnings** in CI.
+  - **16 KB L1 Limit → Solved Live with CIP-33 Reference Scripts:** Registering `Smart Wallet` + `protocol_fee_guard` + all 5 rules inline reached `20,013 bytes` (`TX_TOO_LARGE > 16,384 B`). We shipped both an L1-safe inline profile (`<= 2` extra rules = `13,856 B`) **and** full **CIP-33 Reference Scripts** live on Cardano Preprod (`ai-agent-card-full`: all 5 guardrails + `protocol_fee_guard` in **`1,456 B` mint `fd32cd8f` / `1,656 B` spend `aa821ff7`** — **>91% tx size reduction**).
+  - **Full Security & DevEx Transparency:** Dedicated [`SECURITY.md`](../SECURITY.md), [`spec/threat-model.md`](../spec/threat-model.md) (`V1–V14`), Spec↔Test matrix (`C1–C20 / R1–R25`), and [`FEEDBACK.md`](../FEEDBACK.md).
 
 ---
 
@@ -82,14 +83,23 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 | Infra cost (Demeter/Blockfrost + Rust API + Hosting) | ~\$150 / mo | ~\$500 / mo |
 
 - **Breakeven:** Just **2 Pro teams** or **\$30,000/mo** in protocol outflow covers full infrastructure costs.
+- **Self-Funding Treasury Advantage (Cardano-Native):** Unlike Ethereum multisigs (0% idle yield), a Cardano treasury delegated to an SPO (~3% liquid APY, 0 lockup, 0 DeFi risk) self-funds the \$79/mo Pro plan automatically at ~\$32k treasury balance.
 - **Audit funding:** External Aiken audit (~USD 15k–25k) funded via Project Catalyst / Cardano Foundation mainnet grant and paid back within 6–9 months under the conservative scenario.
+
+### Pricing Benchmark vs. EVM Leaders (Verified Public Pricing)
+
+| Platform | Chain | Subscription / Interface Pricing | On-Chain Fee | Citax Vault Advantage |
+|---|---|---|---|---|
+| **Safe Pro (`Safe{Wallet}`)** | EVM | Starter **€189/mo** (2 Safes) · Business **€669/mo** (5–20 Safes) *(Safe Pro public tiers)* | Network gas only | **~2.5× lower entry SaaS (\$79/mo)** with unlimited Smart Accounts & AI Agent Cards |
+| **Sablier App** | EVM | **\$99 USD flat interface fee per stream withdrawal** (Lockup v2.0+ / Flow v1.1+, *sablier.com*) | 0% protocol | **\$0 interface fee on Vesting claims** + atomic 1-sig batch funding for up to 25 streams |
+| **Citax Vault** | **Cardano** | Starter **Free** · Pro **\$79/mo** (self-funded by ~3% native staking) | **0.50%** (min 1.5 ADA, cap 5%) | Unified **Treasury + AI Cards + Payroll + Milestone Escrow + Catalyst PoA CIP-8** |
 
 ---
 
 ## Slide 7 — Roadmap & Team (30 s)
-- **Dec 2026 (Done — Hackathon):** Full MVP **live on Cardano `preprod` + Cloudflare Workers** (`https://citax-front.nicotrib699.workers.dev`), **18+ confirmed txs (100% of redeemers verified live)**: `ProtocolSettings`, 2-of-3 Treasury, Atomic Batch Payroll+Escrow (`ecdd1cd6`), 1-of-1 AI Agent Card (`403ec887`), `Vesting Claim` (`e988eb07`), Hardened `milestone_escrow` (`4995766f…0dec`) Approve (`66b39efb`) & Escape Hatch `Refund` while paused (`34175008`), **124 automated tests (1,083 Aiken checks)**, `SECURITY.md`, `FEEDBACK.md`, Rust multisig & AI Sandbox API, PWA Bento Dashboard with CSV export.
-- **Q1 2027:** Independent Aiken audit of `protocol_fee_guard` and `milestone_escrow`, **CIP-33 Reference Scripts** (enabling 5+ simultaneous `withdraw-0` rules under the 16 KB L1 cap), native token fee support, hardware wallet (Ledger/Trezor) testing.
-- **Q2 2027:** Cardano **Mainnet launch** onboarding the first 10 Project Catalyst Fund teams + DAO governance adapter (`ContractsLibrary DAO` credential as vault admin).
+- **Dec 2026 (Done — Hackathon):** Full MVP **live on Cardano `preprod` + Cloudflare Workers** (`https://citax-front.nicotrib699.workers.dev`), **20+ confirmed txs (100% redeemers + CIP-33 5-guardrail vault live in `1,656 B` `aa821ff7`)**, **150+ automated tests (95 Aiken / 1,085 checks)**, Mini MCP Server, Prompt-Injection Proof Demo, Catalyst PoA CIP-8, Self-Funding Staking Yield, `SECURITY.md`, `FEEDBACK.md`.
+- **Q1 2027 (Hardening & Audit):** Independent Aiken audit of `protocol_fee_guard`, `milestone_escrow`, and `ContractsLibrary` modules; native stablecoin (`USDM`/`DJED`) fee support; SPO staking delegation in-app; hardware wallet (Ledger/Trezor) testing.
+- **Q2 2027 (Mainnet & DAO Governance):** Cardano **Mainnet launch** onboarding the first 10 Project Catalyst Fund teams + migrating `ProtocolSettings` admin to **`ContractsLibrary DAO` credential** with on-chain timelock (`applyDelay`).
 
 **Team Citax:** Matías Giménez (Rust API & PWA), Valentín Nolasco (Spec & Aiken Validators), Facundo Nicolás Triberti (MeshJS Off-chain, Devnet E2E & Integration).
 
@@ -106,7 +116,7 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 3. **What if the protocol admin key is compromised and pauses the protocol or raises fees to 100%?**  
    Two immutable on-chain mitigations: (a) `fee_bps` has a hardcoded `<= 500` (5%) ceiling checked in both validators, and (b) `milestone_escrow.Refund` bypasses `pause_protocol` once `deadline` passes so funds can never be trapped.
 4. **How do you handle the 16 KB Cardano L1 transaction size limit with multiple rules?**  
-   Inline registration works cleanly up to 2 extra rules + `protocol_fee_guard` (`13,856 bytes`, verified live on Preprod), enforced in both our off-chain SDK and UI estimator. Full 5+ rule stacks are solved in Q1 2027 via **CIP-33 Reference Scripts**.
+   We solved it end-to-end with **CIP-33 Reference Scripts live on Cardano Preprod**: registering and spending an AI Agent Card with **all 5 built-in guardrails + `protocol_fee_guard`** dropped from `20,013 bytes` (`TX_TOO_LARGE`) to **`1,456 B` (mint `fd32cd8f`) and `1,656 B` (spend `aa821ff7`)**. We also enforce an L1-safe inline budget (`<= 2` extra rules = `13,856 B`) when deploying without reference scripts.
 5. **How do you handle UTxO contention as teams grow?**  
    Main Treasuries execute low-frequency governance spends; daily operations run in isolated **1-of-1 Operating Smart Accounts / AI Agent Cards** with independent UTxOs. Atomic batch payroll outputs N independent `Vesting` UTxOs in one tx so employees claim in parallel with zero contention.
 6. **Where do the first customers come from?**  

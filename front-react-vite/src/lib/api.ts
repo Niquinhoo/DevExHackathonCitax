@@ -211,24 +211,113 @@ export interface ApiHealth {
   escrows_count: number;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${config.apiUrl}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-  const text = await res.text();
-  const data = text ? (JSON.parse(text) as unknown) : undefined;
-  if (!res.ok) {
-    const errMsg =
-      typeof data === "object" && data !== null && "error" in data
-        ? String((data as { error: unknown }).error)
-        : `HTTP ${res.status} en ${path}`;
-    throw new Error(errMsg);
+export type ApiConnectionStatus = "idle" | "waking" | "online" | "offline";
+
+const RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
+
+let currentApiStatus: ApiConnectionStatus = "idle";
+const apiStatusListeners = new Set<() => void>();
+
+function setApiStatus(next: ApiConnectionStatus): void {
+  if (currentApiStatus === next) return;
+  currentApiStatus = next;
+  for (const listener of apiStatusListeners) {
+    listener();
   }
-  return data as T;
+}
+
+export function getApiStatus(): ApiConnectionStatus {
+  return currentApiStatus;
+}
+
+export function subscribeApiStatus(listener: () => void): () => void {
+  apiStatusListeners.add(listener);
+  return () => {
+    apiStatusListeners.delete(listener);
+  };
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(resolve, ms);
+  });
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status >= 500 || status === 429 || status === 408;
+}
+
+function parseJsonSafely(text: string): unknown {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  // Only retry idempotent GET reads; never auto-retry POST/PATCH/DELETE (signing/submitting).
+  const maxRetries = method === "GET" ? RETRY_DELAYS_MS.length : 0;
+
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(`${config.apiUrl}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          ...(init?.headers ?? {}),
+        },
+      });
+
+      if (res.ok) {
+        setApiStatus("online");
+        const text = await res.text();
+        return parseJsonSafely(text) as T;
+      }
+
+      if (isRetryableStatus(res.status) && attempt < maxRetries) {
+        setApiStatus("waking");
+        await sleepMs(RETRY_DELAYS_MS[attempt]!);
+        continue;
+      }
+
+      const text = await res.text();
+      const data = parseJsonSafely(text);
+      const errMsg =
+        typeof data === "object" && data !== null && "error" in data
+          ? String((data as { error: unknown }).error)
+          : `HTTP ${res.status} en ${path}`;
+
+      if (isRetryableStatus(res.status)) {
+        setApiStatus("offline");
+      }
+      throw new Error(errMsg);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      // Fetch rejections (network error / container cold-start reset) across Chrome, Firefox & Safari.
+      const isNetworkFailure =
+        error.name === "TypeError" ||
+        error.name === "NetworkError" ||
+        /failed to fetch|load failed|networkerror/i.test(error.message);
+      if (isNetworkFailure && attempt < maxRetries) {
+        setApiStatus("waking");
+        lastError = error;
+        await sleepMs(RETRY_DELAYS_MS[attempt]!);
+        continue;
+      }
+      if (isNetworkFailure) {
+        setApiStatus("offline");
+      }
+      throw error;
+    }
+  }
+
+  setApiStatus("offline");
+  throw lastError ?? new Error(`No se pudo conectar con la API en ${path}`);
 }
 
 export const apiClient = {

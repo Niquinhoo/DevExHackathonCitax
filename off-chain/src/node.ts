@@ -7,6 +7,7 @@ import {
   customNetwork,
   MeshWallet,
   type NetworkInput,
+  type UTxO,
   YaciProvider,
 } from "@meshsdk/core";
 
@@ -111,12 +112,34 @@ export function loadEnv(
 export function createProvider(config: ProviderConfig): ChainProvider {
   if (config.kind === "yaci") {
     // Two-arg form wires up the faucet/topup admin API when available.
-    return config.adminUrl
-      ? new YaciProvider(config.url, config.adminUrl)
-      : new YaciProvider(config.url);
+    return withInlineDatumsOnly(
+      config.adminUrl ? new YaciProvider(config.url, config.adminUrl) : new YaciProvider(config.url),
+    );
   }
   // A URL (not a project id) selects Mesh's custom-endpoint mode.
-  return new BlockfrostProvider(config.url);
+  return withInlineDatumsOnly(new BlockfrostProvider(config.url));
+}
+
+/** Keep only the datum of a UTxO that carries an inline datum: its data hash adds nothing. */
+export function inlineDatumOnly(utxo: UTxO): UTxO {
+  if (utxo.output.plutusData === undefined || utxo.output.dataHash === undefined) return utxo;
+  const { dataHash: _, ...output } = utxo.output;
+  return { ...utxo, output };
+}
+
+/**
+ * Yaci Store can report an inline datum next to a `data_hash` that is not the
+ * hash of those bytes, and Mesh's TxBuilder then refuses the UTxO ("its
+ * dataHash … is not the hash of its plutusData"). It depends on the datum's
+ * contents, so it fails some devnet runs and not others. The chain spends an
+ * inline datum by its own bytes, so dropping the reported hash is safe.
+ */
+export function withInlineDatumsOnly<P extends ChainProvider>(provider: P): P {
+  const byAddress = provider.fetchAddressUTxOs.bind(provider);
+  const byTx = provider.fetchUTxOs.bind(provider);
+  provider.fetchAddressUTxOs = async (...args) => (await byAddress(...args)).map(inlineDatumOnly);
+  provider.fetchUTxOs = async (...args) => (await byTx(...args)).map(inlineDatumOnly);
+  return provider;
 }
 
 /**

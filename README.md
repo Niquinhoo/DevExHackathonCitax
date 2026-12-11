@@ -53,7 +53,7 @@ All contracts, vaults, and live demo flows are deployed and confirmed on **Carda
 
 ```bash
 just build      # Compiles on-chain Aiken -> blueprint/plutus.json, then builds off-chain MeshJS
-just test       # Builds blueprint + runs 22 Aiken checks + 21 off-chain unit tests + Yaci DevKit E2E
+just test       # Builds blueprint + runs 90 Aiken tests + 24 off-chain unit tests + Yaci DevKit E2E
 just api        # Runs Rust/Axum multisig & audit API on :8080 (copy api-rust/.env.example -> .env)
 just frontend   # Runs React/Vite PWA against preprod (copy front-react-vite/.env.example -> .env)
 ```
@@ -74,7 +74,7 @@ Cardano (Yaci DevKit / Preprod)
    └── Custom Aiken v1.1.24 (Plutus V3): protocol_fee_guard · milestone_escrow
 ```
 
-Key security invariants verified by 22 unit/adversarial Aiken tests (`just test-on-chain`) and full devnet E2E (`just test`):
+Key security invariants verified by 90 unit, adversarial and property Aiken tests (`just test-on-chain`) and full devnet E2E (`just test`):
 
 - **Anti-Double-Satisfaction:** `protocol_fee_guard` tags fee outputs with `InlineDatum(FeeTag { wallet, wallet_token_name })`; `milestone_escrow` tags payout & fee outputs with `InlineDatum(EscrowPayoutTag { escrow_ref })`.
 - **Authenticated Settings:** `settings_policy` and `settings_token_name` are compile-time validator parameters, never read from untrusted datums.
@@ -88,7 +88,7 @@ See the full protocol specification in [spec/citax-vault.md](spec/citax-vault.md
 
 | Directory | Contents |
 |---|---|
-| `on-chain/` | Aiken validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers, and 22 unit/security tests |
+| `on-chain/` | Aiken validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers, and 90 unit, attack and property tests |
 | `off-chain/` | Browser-safe MeshJS v2 builders, CLI deploy tool, Vitest unit suite, and Yaci DevKit E2E |
 | `api-rust/` | Rust/Axum multisig proposal coordinator (with batch `recipients[]`), `/vaults/{id}/agent-simulate`, `/audit/:vault_id`, Web Push, and 7 unit tests |
 | `front-react-vite/` | React + Vite PWA virtual wallet with CIP-30, 3 presets, Pre-Flight simulator, Batch Payroll (`Lote 1 firma`), AI Agent Sandbox, and `/audit/:id` |

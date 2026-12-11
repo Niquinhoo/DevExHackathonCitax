@@ -12,7 +12,17 @@ import {
   computeVestedPreview,
   formatAdaCompact,
   shortHash, statusLabel } from "../lib/citaxProtocol";
+import { BrowserWallet } from "@meshsdk/core";
 import { buildTreasuryAccountingCsv, downloadCsv } from "../lib/exportCsv";
+import {
+  buildCatalystPoaReport,
+  downloadTextFile,
+  formatCatalystPoaMarkdown,
+  sha256Hex,
+  signPoaHashWithCip8,
+  type Cip8Attestation,
+} from "../lib/catalystPoa";
+import type { ConnectedWalletSession } from "../lib/wallet";
 import { IconChevronDown, IconCopy, IconDownload, IconExternal, IconShield } from "./Icons";
 
 interface PublicAuditProps {
@@ -21,6 +31,7 @@ interface PublicAuditProps {
   fallbackProposals: Proposal[];
   fallbackStreams: PayrollStream[];
   fallbackEscrows: MilestoneEscrow[];
+  walletSession?: ConnectedWalletSession | null;
   onBack?: () => void;
 }
 
@@ -30,11 +41,16 @@ export function PublicAudit({
   fallbackProposals,
   fallbackStreams,
   fallbackEscrows,
+  walletSession,
   onBack,
 }: PublicAuditProps) {
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [poaHash, setPoaHash] = useState<string | null>(null);
+  const [attestation, setAttestation] = useState<Cip8Attestation | null>(null);
+  const [signingPoa, setSigningPoa] = useState(false);
+  const [poaNotice, setPoaNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -90,6 +106,71 @@ export function PublicAudit({
     );
     const stamp = new Date().toISOString().slice(0, 10);
     downloadCsv(`citax-audit-${audit.vault.id}-${stamp}.csv`, csv);
+  }
+
+  async function ensurePoaSnapshot() {
+    if (!audit) return null;
+    const report = buildCatalystPoaReport(audit);
+    const canonical = JSON.stringify(report, null, 2);
+    const hash = await sha256Hex(canonical);
+    setPoaHash(hash);
+    return { report, hash };
+  }
+
+  async function handleExportPoa(format: "md" | "json") {
+    const snap = await ensurePoaSnapshot();
+    if (!snap) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === "md") {
+      const md = formatCatalystPoaMarkdown(snap.report, snap.hash, attestation);
+      downloadTextFile(
+        `catalyst-poa-${snap.report.vault.id}-${stamp}.md`,
+        md,
+        "text/markdown;charset=utf-8",
+      );
+      setPoaNotice("Reporte Catalyst PoA (.md) descargado listo para subir a Catalyst Milestones.");
+    } else {
+      const bundle = JSON.stringify(
+        { payloadHash: snap.hash, attestation: attestation ?? null, report: snap.report },
+        null,
+        2,
+      );
+      downloadTextFile(
+        `catalyst-poa-${snap.report.vault.id}-${stamp}.json`,
+        bundle,
+        "application/json;charset=utf-8",
+      );
+      setPoaNotice("Paquete Catalyst PoA (.json + SHA-256) descargado.");
+    }
+  }
+
+  async function handleSignPoaCip8() {
+    const snap = await ensurePoaSnapshot();
+    if (!snap) return;
+    setSigningPoa(true);
+    setPoaNotice(null);
+    try {
+      let wallet = walletSession?.wallet;
+      let address = walletSession?.changeAddress;
+      if (!wallet || !address) {
+        const installed = BrowserWallet.getInstalledWallets();
+        if (installed.length === 0) {
+          setPoaNotice("Conectá una wallet CIP-30 (Lace / Eternl) para firmar el PoA con CIP-8.");
+          return;
+        }
+        wallet = await BrowserWallet.enable(installed[0].id);
+        address = await wallet.getChangeAddress();
+      }
+      const signed = await signPoaHashWithCip8(wallet, address, snap.hash);
+      setAttestation(signed);
+      setPoaNotice("PoA firmado criptográficamente con CIP-8. Ya podés descargar .md o .json firmado.");
+    } catch (err) {
+      setPoaNotice(
+        `No se pudo firmar con CIP-8: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setSigningPoa(false);
+    }
   }
 
   if (loading && !audit) {
@@ -170,6 +251,61 @@ export function PublicAudit({
           </dd>
         </div>
       </dl>
+
+      {/* Catalyst Milestone PoA + CIP-8 Cryptographic Attestation */}
+      <section className="section-card" style={{ padding: "14px 16px" }}>
+        <div className="row-between" style={{ gap: 10, alignItems: "flex-start" }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="row-wrap" style={{ gap: 6, alignItems: "center" }}>
+              <IconShield size={14} style={{ color: "var(--primary)" }} />
+              <h2 className="section-card-title" style={{ margin: 0 }}>
+                Catalyst Milestone Proof-of-Achievement (PoA)
+              </h2>
+              {attestation && <span className="pill ok">CIP-8 Signed</span>}
+            </div>
+            <p className="field-hint" style={{ marginTop: 4 }}>
+              Generá el reporte auditable con SHA-256 y links a Cardanoscan listo para subir a Project Catalyst.
+            </p>
+          </div>
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void handleExportPoa("md")}
+            >
+              <IconDownload size={13} />
+              PoA (.md)
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void handleExportPoa("json")}
+            >
+              <IconDownload size={13} />
+              PoA (.json)
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={signingPoa}
+              onClick={() => void handleSignPoaCip8()}
+            >
+              <IconShield size={13} />
+              {signingPoa ? "Firmando…" : attestation ? "Re-firmar CIP-8" : "Firmar CIP-8"}
+            </button>
+          </div>
+        </div>
+        {poaHash && (
+          <div className="field-hint mono" style={{ marginTop: 8, fontSize: 11, wordBreak: "break-all" }}>
+            SHA-256: {poaHash}
+          </div>
+        )}
+        {poaNotice && (
+          <div className={`note-box ${attestation ? "ok" : ""}`} style={{ marginTop: 8, fontSize: 12 }}>
+            {poaNotice}
+          </div>
+        )}
+      </section>
 
       {/* Verified Activity */}
       <section className="section-card">

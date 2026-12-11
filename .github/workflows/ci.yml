@@ -75,12 +75,13 @@ jobs:
             | sudo tar -xz -C /usr/local/bin just
       - name: Build blueprint & off-chain package
         run: just build
-      - name: Install, build & lint frontend
+      - name: Install, build, lint & test frontend
         working-directory: front-react-vite
         run: |
           npm ci --no-fund --no-audit
           npm run build
           npx oxlint src
+          npm test -- --run
 
   e2e-devnet:
     name: E2E on Yaci devnet

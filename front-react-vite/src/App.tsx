@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { CreateVault } from "./components/CreateVault";
 import { Dashboard } from "./components/Dashboard";
 import {
@@ -16,6 +16,8 @@ import { WalletBar } from "./components/WalletBar";
 import { config } from "./config";
 import {
   apiClient,
+  getApiStatus,
+  subscribeApiStatus,
   type ApiHealth,
   type CreateEscrowPayload,
   type CreateProposalPayload,
@@ -59,6 +61,7 @@ export default function App() {
   const [auditVaultId, setAuditVaultId] = useState<string | null>(initialRoute.auditVaultId);
 
   const [apiHealth, setApiHealth] = useState<ApiHealth | null>(null);
+  const apiStatus = useSyncExternalStore(subscribeApiStatus, getApiStatus);
   const [walletSession, setWalletSession] = useState<ConnectedWalletSession | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
@@ -433,8 +436,12 @@ export default function App() {
             </button>
           )}
           <div className="sidebar-status">
-            <span className="status-dot ok" />
-            <span>Cardano {config.network} · PWA</span>
+            <span className={`status-dot ${apiStatus === "waking" ? "primary" : "ok"}`} />
+            <span>
+              {apiStatus === "waking"
+                ? "Conectando con la API..."
+                : `Cardano ${config.network} · PWA`}
+            </span>
           </div>
         </div>
       </aside>
@@ -448,6 +455,12 @@ export default function App() {
             </div>
             {walletBar}
           </header>
+
+          {apiStatus === "waking" && (
+            <div className="note-box" role="status" aria-live="polite" style={{ marginBottom: 12 }}>
+              Conectando con la API… despertando servidor en cold start (reintentando automáticamente).
+            </div>
+          )}
 
           {view !== "dashboard" && (
             <header className="app-top">

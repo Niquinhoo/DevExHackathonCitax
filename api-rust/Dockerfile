@@ -4,6 +4,7 @@ FROM rust:1.86-slim AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY seed ./seed
 
 RUN cargo build --release --locked
 

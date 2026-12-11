@@ -1,0 +1,201 @@
+{
+  "vaults": [
+    {
+      "id": "vault-citax-catalyst",
+      "name": "Citax Main Treasury (Preprod)",
+      "kind": "treasury",
+      "network": "preprod",
+      "wallet_address": "addr_test1wqx0e8e6xa7n3u9t84sy5mqyxqhwepqnpr7rezr6ekvj6ngs6gujr",
+      "wallet_policy": "0cfc9f3a377d38f0ab3d604a6c04302eec841308fc3c887acd992d4d",
+      "wallet_token_name": "0722fc0c601447ea992e82b5d0dcf1fdebf71d8a710cfdaa075b375132692ac0",
+      "settings_policy": "edcc4460c4fdb7873c8425bc9763bbb9ea03575497b5b0c1982a9e89",
+      "admin_key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "threshold": 2,
+      "members": [
+        {
+          "alias": "Mati (Admin)",
+          "key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+          "role": "founder"
+        },
+        {
+          "alias": "Valen (On-Chain)",
+          "key_hash": "c841bbef107df0196024250f27218b07d2065d936775e9535b56a60d",
+          "role": "founder"
+        },
+        {
+          "alias": "Nico (Off-Chain)",
+          "key_hash": "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+          "role": "founder"
+        }
+      ],
+      "rules": {
+        "protocol_fee_bps": 50,
+        "allow_list": []
+      },
+      "tx_hash": "06ff7c73ab997f5e11c2d2f0efae50884435f9cdc9cab3474e104cc28acbacaf",
+      "created_at_ms": 1765454400000
+    },
+    {
+      "id": "vault-citax-ops-card",
+      "name": "AI Agent Card — Smart Account",
+      "kind": "smart_account",
+      "network": "preprod",
+      "wallet_address": "addr_test1wppkzqsk5fekfwfqxytza33snyue7uy3j6gvp4m63yj399q8wwflc",
+      "wallet_policy": "43610216a27364b92031162ec63099399f70919690c0d77a89251294",
+      "wallet_token_name": "ba1dc9bd4ac8645d0c95ab149a4e2f1fcbcf7c17d9ce54c0828d7e52bbb8871d",
+      "settings_policy": "74e446ce76039472164dc90897a85f99d738ba8de9fba4eeb5197489",
+      "admin_key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "threshold": 1,
+      "members": [
+        {
+          "alias": "Operador Cloud / AI",
+          "key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+          "role": "operator"
+        }
+      ],
+      "rules": {
+        "per_tx_limit_lovelace": 100000000,
+        "protocol_fee_bps": 50,
+        "allow_list": [
+          "addr_test1qzsuevv3er2xayquzkgtvg3c9pwen6k3ajd3u0vw90dqdcv368s4yd5lth055c6lwuwfhlpn42zajklmmgf5ymsm87vq0f6525",
+          "addr_test1qrw6ae9zu2nhkqvrmme9thxhzupxhmwlmdjxsskxeye4h8g4fpm02m75c6uezfd0lpmzak6zk9z6qfym57llkynhew5qsqymrz"
+        ]
+      },
+      "tx_hash": "5cae7439f48ece1f29f6e0441339f7141c574be822979073023db7d72b21765c",
+      "created_at_ms": 1765458000000
+    }
+  ],
+  "proposals": [
+    {
+      "id": "prop-preprod-batch",
+      "vault_id": "vault-citax-catalyst",
+      "kind": "payroll",
+      "description": "Batch atómico 2-de-3 (Preprod): 60 ADA Vesting 30d + 40 ADA Milestone Escrow",
+      "recipient": "addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq",
+      "amount_lovelace": 100000000,
+      "fee_lovelace": 1500000,
+      "recipients": [],
+      "tx_cbor": "84a40081825820ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      "tx_hash": "ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      "threshold": 2,
+      "signed_by": [
+        "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+        "c841bbef107df0196024250f27218b07d2065d936775e9535b56a60d"
+      ],
+      "created_by": "Mati (Admin)",
+      "expires_at_ms": 1796990400000,
+      "status": "submitted",
+      "created_at_ms": 1765459800000,
+      "updated_at_ms": 1765459860000
+    },
+    {
+      "id": "prop-preprod-agent",
+      "vault_id": "vault-citax-ops-card",
+      "kind": "spend",
+      "description": "AI Agent Card Spend (Preprod): 15 ADA a proveedor en Allowlist + 1.5 ADA FeeTag",
+      "recipient": "addr_test1qzsuevv3er2xayquzkgtvg3c9pwen6k3ajd3u0vw90dqdcv368s4yd5lth055c6lwuwfhlpn42zajklmmgf5ymsm87vq0f6525",
+      "amount_lovelace": 15000000,
+      "fee_lovelace": 1500000,
+      "recipients": [],
+      "tx_cbor": "84a40081825820403ec887843d9099127f282bdbf0b09e279bb6a5bfcfd4eaf2e45ca41c48a23d",
+      "tx_hash": "403ec887843d9099127f282bdbf0b09e279bb6a5bfcfd4eaf2e45ca41c48a23d",
+      "threshold": 1,
+      "signed_by": [
+        "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d"
+      ],
+      "created_by": "AI Agent / Operador",
+      "expires_at_ms": 1796990400000,
+      "status": "submitted",
+      "created_at_ms": 1765460100000,
+      "updated_at_ms": 1765460160000
+    }
+  ],
+  "streams": [
+    {
+      "id": "stream-preprod-1",
+      "vault_id": "vault-citax-catalyst",
+      "beneficiary_alias": "Core Dev · Linear Vesting 30d (Preprod)",
+      "beneficiary_address": "addr_test1qruqj3m4455mdxhw5clkl5k0yalwg7l3rg9f4f42s6zghf0pc7vc76nqsl8as7m4y2yh0u3dstpz25kafprw3njy4hys5jx2ad",
+      "beneficiary_key_hash": "f0094775aa93699baea3df6fd95f76e88f7e3429a49b56a8146b7783",
+      "locker_key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "total_lovelace": 60000000,
+      "start_time_ms": 1765459800000,
+      "end_time_ms": 1768051800000,
+      "recovery_time_ms": 1770643800000,
+      "tx_hash": "ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446",
+      "output_index": 0,
+      "status": "active",
+      "created_at_ms": 1765459800000
+    },
+    {
+      "id": "stream-preprod-2",
+      "vault_id": "vault-citax-catalyst",
+      "beneficiary_alias": "Contributor · Vesting Claim Live (Preprod)",
+      "beneficiary_address": "addr_test1qrw6ae9zu2nhkqvrmme9thxhzupxhmwlmdjxsskxeye4h8g4fpm02m75c6uezfd0lpmzak6zk9z6qfym57llkynhew5qsqymrz",
+      "beneficiary_key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "locker_key_hash": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "total_lovelace": 15000000,
+      "start_time_ms": 1765459000000,
+      "end_time_ms": 1765459300000,
+      "recovery_time_ms": 1765462900000,
+      "tx_hash": "e988eb0796378b7c52bb03f5112b136f20702b92c4646d69ae1b160052094cc4",
+      "output_index": 0,
+      "status": "claimed",
+      "created_at_ms": 1765459000000
+    }
+  ],
+  "escrows": [
+    {
+      "id": "escrow-preprod-1",
+      "vault_id": "vault-citax-catalyst",
+      "title": "Hito 1 · Security Audit Milestone (Hardened Preprod)",
+      "milestone_hash": "ed524b76c2f9b1f7fbd3a6f0ffd60d4739fb63d2dfa7120f979a20ed5a0058a0",
+      "payer": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "payee_alias": "Audit Contractor (Preprod)",
+      "payee_address": "addr_test1qp6l50ty4qzctdyldvtapy8sd68zc5vtkrhftpzqlpw8782r8emjws75dwhgp56capjhktae39jumjum2pc9yc4klkyq2t7rct",
+      "arbiter": "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+      "amount_lovelace": 30000000,
+      "deadline_ms": 1766669400000,
+      "tx_hash": "1bbbb7ebfa4944751d3fe771ae2b39047402c6da7c326aa06fa0f621b5188f49",
+      "output_index": 0,
+      "status": "locked",
+      "settle_tx_hash": null,
+      "created_at_ms": 1765459800000
+    },
+    {
+      "id": "escrow-preprod-2",
+      "vault_id": "vault-citax-catalyst",
+      "title": "Hito 2 · Deliverable Aprobado (Hardened Preprod)",
+      "milestone_hash": "ce28c9c0e54de6211525c4d17e30f7dcff902d7e77d71c3f75ba416836c02713",
+      "payer": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "payee_alias": "UI Contractor (Preprod)",
+      "payee_address": "addr_test1qp6l50ty4qzctdyldvtapy8sd68zc5vtkrhftpzqlpw8782r8emjws75dwhgp56capjhktae39jumjum2pc9yc4klkyq2t7rct",
+      "arbiter": "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+      "amount_lovelace": 20000000,
+      "deadline_ms": 1766064600000,
+      "tx_hash": "663036a2346916368d3d516ec48df1df0e3789ddb010fcbaed86dc5549c2a527",
+      "output_index": 0,
+      "status": "approved",
+      "settle_tx_hash": "66b39efbb5e62a8b597d979744f3ad33a5b757a24393f84ec926c564503e65d1",
+      "created_at_ms": 1765459900000
+    },
+    {
+      "id": "escrow-preprod-3",
+      "vault_id": "vault-citax-catalyst",
+      "title": "Hito 3 · Escape Hatch Refund en Pausa (Preprod)",
+      "milestone_hash": "617b737e513d8108a8d58ed4352fa23f11f4bd34b41126517f35293f5563f998",
+      "payer": "ddaee4a2e2a77b0183def255dcd717026beddfdb646842c6c9335b9d",
+      "payee_alias": "Escape Hatch Proof (Preprod)",
+      "payee_address": "addr_test1qp6l50ty4qzctdyldvtapy8sd68zc5vtkrhftpzqlpw8782r8emjws75dwhgp56capjhktae39jumjum2pc9yc4klkyq2t7rct",
+      "arbiter": "932e8aa6dc11ddaec0501c9a8e30cb59a16a6fe71adba9367961d132",
+      "amount_lovelace": 12000000,
+      "deadline_ms": 1765460000000,
+      "tx_hash": "b634c821af24eeadb2da9f726460b15c6b6f789041669e4e727d76041f39f403",
+      "output_index": 0,
+      "status": "refunded",
+      "settle_tx_hash": "34175008c419023b9246d67db5b6dae448040a5a456f9120b30153d45fc4a784",
+      "created_at_ms": 1765460050000
+    }
+  ],
+  "push_subscriptions": []
+}

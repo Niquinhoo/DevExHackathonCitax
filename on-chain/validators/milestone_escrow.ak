@@ -7,7 +7,7 @@ use cardano/address.{
   Address, Credential, Script, from_script, from_verification_key,
   with_delegation_key,
 }
-use cardano/assets.{AssetName, PolicyId, from_lovelace, lovelace_of}
+use cardano/assets.{AssetName, PolicyId, add, from_lovelace, lovelace_of}
 use cardano/transaction.{
   Datum, DatumHash, InlineDatum, Input, NoDatum, Output, OutputReference,
   Transaction, ValidityRange, find_input, placeholder,
@@ -51,9 +51,11 @@ pub type EscrowPayoutTag {
 ///   authorization by `payer` OR `arbiter`, payout to `payee` (`>= amount - fee`)
 ///   tagged with `EscrowPayoutTag`, and fee payment to `fee_collector` (`>= fee`)
 ///   tagged with `EscrowPayoutTag`.
+///   Approve also requires the escrow UTxO to hold exactly `amount_lovelace`
+///   and nothing else.
 /// - `Refund`: requires authorization by `payer` and a finite validity lower bound
-///   `>= deadline`. Deliberately bypasses `pause_protocol` so user funds can
-///   never be trapped by an admin pause (escape hatch).
+///   `>= deadline`. Deliberately bypasses `pause_protocol` and the amount
+///   checks so user funds can never be trapped (escape hatch).
 validator milestone_escrow(
   settings_policy: PolicyId,
   settings_token_name: AssetName,
@@ -65,12 +67,15 @@ validator milestone_escrow(
     tx: Transaction,
   ) {
     expect Some(datum) = datum_opt
-    expect datum.amount_lovelace > 0
-    expect Some(own_input) = find_input(tx.inputs, own_ref)
-    expect lovelace_of(own_input.output.value) >= datum.amount_lovelace
 
     when redeemer is {
       Approve -> {
+        expect datum.amount_lovelace > 0
+        // Exactly the agreed amount is locked: no surplus or tokens the
+        // approver could route elsewhere (an over-funded escrow is refunded).
+        expect Some(own_input) = find_input(tx.inputs, own_ref)
+        expect own_input.output.value == from_lovelace(datum.amount_lovelace)
+
         let settings =
           protocol_settings.read(tx, settings_policy, settings_token_name)
         expect !settings.pause_protocol
@@ -695,12 +700,9 @@ test fail_approve_amount_not_above_min_fee_underflow() fail {
   run_escrow(datum, Approve, own_ref, approve_with(own_ref, outs, real_settings))
 }
 
-test known_limitation_approver_controls_surplus_above_amount() {
-  // DOCUMENTED RISK (accepted, see spec 6): Approve binds outputs to
-  // `datum.amount_lovelace`, not to the locked value. If an escrow UTxO is
-  // over-funded (600 ADA locked for a 500 ADA datum) the approver (payer OR
-  // arbiter) decides where the 100 ADA surplus goes. Off-chain `lockEscrow`
-  // always locks exactly `amount_lovelace`, so no surplus exists in practice.
+test fail_approve_overfunded_escrow_surplus_to_approver() fail {
+  // L1 fixed: 600 ADA locked for a 500 ADA datum. The arbiter must not be able
+  // to approve and route the 100 ADA surplus to itself.
   let own_ref = mock_output_reference(0)
   let tx =
     Transaction {
@@ -717,11 +719,43 @@ test known_limitation_approver_controls_surplus_above_amount() {
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
 
-test known_limitation_underfunded_escrow_cannot_be_refunded() fail {
-  // DOCUMENTED RISK (accepted, see spec 6): the `locked >= amount` check runs
-  // before the redeemer, so an escrow created with amount > locked value can
-  // never be approved NOR refunded (funds stuck). Only the creator can make
-  // such a UTxO; off-chain `lockEscrow` always locks exactly `amount_lovelace`.
+test fail_approve_escrow_holding_extra_token() fail {
+  // L1 fixed: tokens sitting in the escrow UTxO cannot be approved away.
+  let own_ref = mock_output_reference(0)
+  let escrow_in = mock_escrow_input(own_ref, 500_000_000)
+  let with_token =
+    Input {
+      ..escrow_in,
+      output: Output {
+        ..escrow_in.output,
+        value: escrow_in.output.value |> add(test_settings_policy, "loot", 1),
+      },
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [with_token],
+      extra_signatories: [test_arbiter_vkh],
+      outputs: [good_payout(), good_fee_out()],
+    }
+      |> real_settings
+  run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
+}
+
+test pass_refund_overfunded_escrow() {
+  // An over-funded escrow is not stuck: the payer refunds it after the deadline.
+  let own_ref = mock_output_reference(0)
+  let tx =
+    Transaction {
+      ..refund_tx([test_payer_vkh], after(test_deadline)),
+      inputs: [mock_escrow_input(own_ref, 600_000_000)],
+    }
+  run_escrow(sample_datum(test_payer_cred()), Refund, own_ref, tx)
+}
+
+test pass_refund_underfunded_escrow() {
+  // L2 fixed: amount > locked value no longer traps the funds; Refund skips
+  // the amount checks.
   let own_ref = mock_output_reference(0)
   let tx =
     Transaction {
@@ -729,6 +763,13 @@ test known_limitation_underfunded_escrow_cannot_be_refunded() fail {
       inputs: [mock_escrow_input(own_ref, 100_000_000)],
     }
   run_escrow(sample_datum(test_payer_cred()), Refund, own_ref, tx)
+}
+
+test pass_refund_zero_amount_escrow() {
+  // L2 fixed: a malformed amount (0) can still be refunded.
+  let own_ref = mock_output_reference(0)
+  let datum = EscrowDatum { ..sample_datum(test_payer_cred()), amount_lovelace: 0 }
+  run_escrow(datum, Refund, own_ref, refund_tx([test_payer_vkh], after(test_deadline)))
 }
 
 // -- Wrong redeemer path / authorization ---------------------------------------

@@ -929,6 +929,16 @@
     gap: 12px;
   }
 
+  .hero-intro > h1 {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .hero-intro .row-wrap {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
   .balance-block {
     margin-top: 18px;
   }

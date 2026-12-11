@@ -32,11 +32,15 @@ import {
   settingsRefFor,
 } from "./protocol-settings.js";
 import {
+  buildAiAgentCardRules,
+  buildPublishVaultRefScriptsTx,
   buildVaultSpendTx,
   createVault,
   createVaultSettings,
   depositToVault,
   fetchVault,
+  prepareVaultDeployment,
+  type RefScriptRefs,
 } from "./vault.js";
 
 const ada = (s: string) => BigInt(Math.round(Number(s) * 1e6));
@@ -129,6 +133,40 @@ async function vaultCreate(name: string, threshold: string, members: string): Pr
   saveDeployments(s.deployments, s.file);
 }
 
+/**
+ * AI Agent Card with all 5 guardrails (spec §5.2.1): 1-of-1 on this wallet's
+ * key, scripts published as CIP-33 reference scripts, then minted. Vendors are
+ * bech32 addresses; this wallet's address is added so its change is allowed.
+ */
+async function vaultCreateFull(name: string, vendors: string, maxPerTxAda = "25", periodBudgetAda = "100"): Promise<void> {
+  const s = await session();
+  if (!s.deployments.protocol) throw new Error("Run protocol-init first.");
+  if (s.deployments.vaults[name]) throw new Error(`Vault "${name}" already exists`);
+  const me = paymentKeyHash(s.address);
+  const rules = buildAiAgentCardRules({
+    maxPerTxLovelace: Number(ada(maxPerTxAda)),
+    periodBudgetLovelace: Number(ada(periodBudgetAda)),
+    allowedVendors: [...vendors.split(","), s.address],
+    maxNetworkFeeLovelace: 5_000_000,
+  });
+  const a = await createVaultSettings(s.input, { members: [me], threshold: 1 });
+  await s.send(a.built, "WalletConfig launched");
+  const protocolRef = settingsRefFor(s.deployments.protocol, networkIdOf(s.input.network));
+  const opts = { config: a.config, members: [me], threshold: 1, rules };
+  const prepared = await prepareVaultDeployment({ ...s.input, protocol: protocolRef }, opts);
+  let refs: RefScriptRefs = {};
+  for (let remaining = 1; remaining > 0; ) {
+    const pub = await buildPublishVaultRefScriptsTx(s.input, prepared, refs);
+    await s.send(pub.built, `Reference scripts published (${pub.remaining} left)`);
+    ({ refs, remaining } = pub);
+  }
+  const deployment = { ...prepared, refScripts: refs };
+  const b = await createVault({ ...s.input, protocol: protocolRef }, { ...opts, deployment });
+  await s.send(b.built, "Vault minted (5 guardrails via CIP-33)");
+  s.deployments.vaults[name] = b.deployment;
+  saveDeployments(s.deployments, s.file);
+}
+
 async function vault(s: Awaited<ReturnType<typeof session>>, name: string) {
   const dep = s.deployments.vaults[name];
   if (!dep) throw new Error(`No vault "${name}" in ${s.file}.`);
@@ -160,6 +198,7 @@ const commands: Record<string, (...a: string[]) => Promise<void>> = {
   pause: () => setPaused(true),
   unpause: () => setPaused(false),
   "vault-create": vaultCreate,
+  "vault-create-full": vaultCreateFull,
   "vault-deposit": vaultDeposit,
   "vault-pay": vaultPay,
 };

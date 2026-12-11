@@ -14,6 +14,8 @@ import {
   MAX_BATCH_RECIPIENTS,
   MAX_INLINE_EXTRA_RULES,
   prepareBatchPayouts,
+  refScriptHolderAddress,
+  scriptSource,
   type BatchPayoutItem,
   type VaultDeployment,
   vaultFeeFor,
@@ -75,11 +77,26 @@ describe.runIf(hasBundledBlueprint())("vault scripts", () => {
     expect(other.rules.at(-1)!.hash).not.toBe(s.rules.at(-1)!.hash);
   });
 
+  it("references a script only when it is published (CIP-33)", () => {
+    const { feeGuard, rules } = vaultScripts(DEP, 0);
+    const hash = rules.at(-1)!.hash;
+    expect(scriptSource(feeGuard)).toBe(feeGuard);
+    expect(scriptSource(feeGuard, { ["00".repeat(28)]: seed(5) })).toBe(feeGuard);
+    expect(scriptSource(feeGuard, { [hash]: seed(5) })).toEqual({ reference: seed(5), scriptHash: hash, version: "V3" });
+  });
+
   it("round-trips spender states through the wallet datum", () => {
     const s = vaultScripts(DEP, 0);
     const state = { window: { lastUpper: 42 }, period: { period: 86_400_000, accSpend: 7 } };
     const cbor = serializeData(walletDatumToData(walletDatumFor(s, state)), "Mesh");
     expect(decodeVaultState(s, cbor)).toEqual(state);
+  });
+});
+
+describe("refScriptHolderAddress", () => {
+  it("is a script-credential address that differs per network", () => {
+    expect(refScriptHolderAddress(0)).toMatch(/^addr_test1w/);
+    expect(refScriptHolderAddress(1)).toMatch(/^addr1w/);
   });
 });
 

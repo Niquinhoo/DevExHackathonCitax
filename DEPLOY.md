@@ -14,7 +14,7 @@ Requirements: a Workers Paid account (Containers), Docker running (for the API i
 | Worker | URL | Check |
 |---|---|---|
 | `citax-api` | https://citax-api.nicotrib699.workers.dev | `/health` returns `{"status":"ok","network":"preprod",...}` |
-| `citax-front` | https://citax-front.nicotrib699.workers.dev | `/` and `/audit/<id>` load; `/chain/*` needs the `DEMETER_URL` secret |
+| `citax-front` | https://citax-front.nicotrib699.workers.dev | `/` and `/audit/<id>` load; `/chain/epochs/latest` returns the current Preprod epoch from Demeter |
 
 `front-react-vite/.env.cloudflare` already points `VITE_API_URL` at the `citax-api` URL above.
 
@@ -24,10 +24,10 @@ Each worker is linked to this repo in the dashboard (*Worker → Settings → Bu
 
 | Worker | Root directory | Build command | Deploy command | Build watch paths |
 |---|---|---|---|---|
-| `citax-api` | `api-rust` | *(none)* | `npx wrangler deploy` | `api-rust/*` |
+| `citax-api` | `api-rust` | `npm ci` | `npx wrangler deploy` | `api-rust/*` |
 | `citax-front` | `front-react-vite` | `sh scripts/cf-build.sh` | `npx wrangler deploy` | `front-react-vite/*`, `off-chain/*`, `on-chain/*` (the front bundles both) |
 
-`front-react-vite/scripts/cf-build.sh` builds the blueprint with the CI-pinned Aiken, then off-chain, then the front. Runtime secrets (`DEMETER_URL` on `citax-front`) live in *Settings → Variables and secrets*; `VITE_*` values are build-time only and come from `.env.cloudflare`.
+`front-react-vite/scripts/cf-build.sh` builds the blueprint with the CI-pinned Aiken, then off-chain, then the front. Runtime secrets (`DEMETER_URL` on `citax-front`, the full URL `https://<key>.cardano-preprod.blockfrost-m1.dmtr.host/api/v0`, not the bare key) live in *Settings → Variables and secrets*; `VITE_*` values are build-time only and come from `.env.cloudflare`.
 
 ## 1. API
 

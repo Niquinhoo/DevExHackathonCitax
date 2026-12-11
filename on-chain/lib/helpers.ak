@@ -67,6 +67,19 @@ pub fn with_protocol_settings(
   tx: Transaction,
   settings: ProtocolSettings,
 ) -> Transaction {
+  with_settings_under(tx, settings, test_settings_policy, test_settings_token_name)
+}
+
+/// Prepend a Settings-shaped reference input whose NFT is `policy.token_name`.
+/// With the genuine `(test_settings_policy, test_settings_token_name)` it is the
+/// authentic Settings UTxO; with any other pair it models an attacker-minted
+/// forgery carrying attacker-chosen `ProtocolSettings`.
+pub fn with_settings_under(
+  tx: Transaction,
+  settings: ProtocolSettings,
+  policy: PolicyId,
+  token_name: AssetName,
+) -> Transaction {
   let settings_data: Data = settings
   let datum =
     SettingsDatum { current: settings_data, next: None, next_apply: None }
@@ -74,9 +87,8 @@ pub fn with_protocol_settings(
     Input {
       output_reference: mock_output_reference(99),
       output: Output {
-        address: from_script(test_settings_policy),
-        value: from_lovelace(2_000_000)
-          |> add(test_settings_policy, test_settings_token_name, 1),
+        address: from_script(policy),
+        value: from_lovelace(2_000_000) |> add(policy, token_name, 1),
         datum: InlineDatum(datum),
         reference_script: None,
       },
@@ -85,11 +97,20 @@ pub fn with_protocol_settings(
 }
 
 pub fn mock_wallet_output(lovelace: Int, spenders: Pairs<ByteArray, Data>) -> Output {
+  mock_named_wallet_output(test_wallet_token_name, lovelace, spenders)
+}
+
+/// Wallet UTxO identified by `(test_wallet_hash, token_name)`: lets a test put
+/// two distinct Smart Wallets in one transaction.
+pub fn mock_named_wallet_output(
+  token_name: AssetName,
+  lovelace: Int,
+  spenders: Pairs<ByteArray, Data>,
+) -> Output {
   let wallet_datum = WalletDatum { spenders, depositors: [] }
   Output {
     address: from_script(test_wallet_hash),
-    value: from_lovelace(lovelace)
-      |> add(test_wallet_hash, test_wallet_token_name, 1),
+    value: from_lovelace(lovelace) |> add(test_wallet_hash, token_name, 1),
     datum: InlineDatum(wallet_datum),
     reference_script: None,
   }

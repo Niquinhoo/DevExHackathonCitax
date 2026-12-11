@@ -266,7 +266,11 @@ export async function liveCreateVault(
   onStep: (msg: string) => void,
 ): Promise<{ deployment: VaultDeployment; address: string; walletPolicy: string; settingsPolicy: string; txHash: string }> {
   const bad = cfg.members.find((m) => !KEY_HASH.test(m));
-  if (bad !== undefined) throw new Error(`"${bad.slice(0, 12)}…" no es un key hash de pago (56 hex)`);
+  if (bad !== undefined) {
+    throw new Error(
+      bad ? `"${bad.slice(0, 12)}…" no es un key hash de pago (56 hex)` : "Completá el key hash o la dirección de cada firmante.",
+    );
+  }
   const ctx = liveContext(session);
 
   onStep("1/2 · Firmá la configuración de firmantes en tu wallet…");

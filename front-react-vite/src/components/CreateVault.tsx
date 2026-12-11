@@ -9,7 +9,13 @@ import {
   shortHash,
   type VaultPreset,
 } from "../lib/citaxProtocol";
-import { errorMessage, liveBlocker, liveCreateVault, saveVaultDeployment } from "../lib/citax";
+import {
+  errorMessage,
+  liveBlocker,
+  liveCreateVault,
+  paymentKeyHash,
+  saveVaultDeployment,
+} from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import {
   IconAudit,
@@ -28,6 +34,14 @@ interface CreateVaultProps {
   walletSession: ConnectedWalletSession | null;
   onCreateVault: (payload: CreateVaultPayload) => Promise<Vault>;
   onCreatedSuccess: (vault: Vault) => void;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Members may be entered as a key hash or as their wallet address. */
+function toKeyHash(raw: string): string {
+  const v = raw.trim().toLowerCase();
+  return v.startsWith("addr") ? paymentKeyHash(v) : v;
 }
 
 function randomHex(len: number): string {
@@ -56,9 +70,13 @@ export function CreateVault({
   const [periodAda, setPeriodAda] = useState("");
   const [cooldownMin, setCooldownMin] = useState("");
   const [allowListRaw, setAllowListRaw] = useState("");
+  const [feeCapAda, setFeeCapAda] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [step, setStep] = useState("");
+  // Live vaults need real co-signers: no placeholder key hashes.
+  const liveReady = walletSession !== null && !liveBlocker(walletSession);
+  const periodMs = preset?.rules.period_ms ?? DAY_MS;
 
   function openPreset(next: VaultPreset) {
     setPreset(next);
@@ -71,7 +89,9 @@ export function CreateVault({
         key_hash:
           idx === 0 && walletSession
             ? walletSession.paymentKeyHash
-            : `${(idx + 1).toString(16).repeat(4)}a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e`,
+            : liveReady
+              ? ""
+              : `${(idx + 1).toString(16).repeat(4)}a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e`,
       }))
     );
     setPerTxAda(
@@ -82,6 +102,7 @@ export function CreateVault({
     );
     setCooldownMin(next.rules.cooldown_ms ? String(next.rules.cooldown_ms / 60_000) : "");
     setAllowListRaw("");
+    setFeeCapAda(next.rules.fee_cap_lovelace ? String(next.rules.fee_cap_lovelace / 1_000_000) : "");
     setError("");
   }
 
@@ -89,17 +110,22 @@ export function CreateVault({
     setMembers((prev) => prev.map((m, i) => (i === index ? { ...m, ...patch } : m)));
   }
 
-  const parsedAllowList = allowListRaw
+  const typedAllowList = allowListRaw
     .split(/[\n,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
+  // The proposer pays the tx fee, so its change output must be allowlisted too.
+  const parsedAllowList =
+    liveReady && typedAllowList.length > 0 && !typedAllowList.includes(walletSession.changeAddress)
+      ? [...typedAllowList, walletSession.changeAddress]
+      : typedAllowList;
 
   const currentRulesPreview = {
     per_tx_limit_lovelace: perTxAda ? Math.round(Number(perTxAda) * 1_000_000) : null,
     period_limit_lovelace: periodAda ? Math.round(Number(periodAda) * 1_000_000) : null,
-    period_ms: periodAda ? (preset?.rules.period_ms ?? 7 * 24 * 60 * 60 * 1000) : null,
+    period_ms: periodAda ? periodMs : null,
     cooldown_ms: cooldownMin ? Math.round(Number(cooldownMin) * 60_000) : null,
-    fee_cap_lovelace: preset?.rules.fee_cap_lovelace ?? null,
+    fee_cap_lovelace: feeCapAda ? Math.round(Number(feeCapAda) * 1_000_000) : null,
     protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
     allow_list: parsedAllowList,
   };
@@ -127,12 +153,14 @@ export function CreateVault({
 
     setSubmitting(true);
     try {
+      // api-rust and the Firmas inbox match signers by key hash.
+      payload.members = members.map((m) => ({ ...m, key_hash: toKeyHash(m.key_hash) }));
       let deployment = null;
       if (walletSession && !liveBlocker(walletSession)) {
         // Live: WalletConfig + Smart Wallet mint, then register the real script address.
         const live = await liveCreateVault(
           walletSession,
-          { members: members.map((m) => m.key_hash.trim().toLowerCase()), threshold, rules: payload.rules ?? {} },
+          { members: payload.members.map((m) => m.key_hash), threshold, rules: payload.rules ?? {} },
           setStep,
         );
         deployment = live.deployment;
@@ -309,7 +337,7 @@ export function CreateVault({
                   onClick={() =>
                     setMembers((prev) => [
                       ...prev,
-                      { alias: `Firmante ${prev.length + 1}`, role: "signer", key_hash: randomHex(56) },
+                      { alias: `Firmante ${prev.length + 1}`, role: "signer", key_hash: liveReady ? "" : randomHex(56) },
                     ])
                   }
                 >
@@ -330,6 +358,8 @@ export function CreateVault({
                     className="input mono"
                     style={{ fontSize: 11.5 }}
                     value={m.key_hash}
+                    placeholder="Key hash o dirección addr_test1…"
+                    required={liveReady}
                     onChange={(e) => updateMember(idx, { key_hash: e.target.value })}
                   />
                 </div>
@@ -360,7 +390,9 @@ export function CreateVault({
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="pPer">Tope período (ADA)</label>
+                    <label htmlFor="pPer">
+                      Tope cada {Math.round(periodMs / DAY_MS)} {periodMs === DAY_MS ? "día" : "días"} (ADA)
+                    </label>
                     <input
                       id="pPer"
                       type="number"
@@ -371,16 +403,30 @@ export function CreateVault({
                     />
                   </div>
                 </div>
-                <div className="field">
-                  <label htmlFor="pCool">Cooldown (minutos)</label>
-                  <input
-                    id="pCool"
-                    type="number"
-                    min={0}
-                    className="input tabular"
-                    value={cooldownMin}
-                    onChange={(e) => setCooldownMin(e.target.value)}
-                  />
+                <div className="grid-2">
+                  <div className="field">
+                    <label htmlFor="pCool">Cooldown (minutos)</label>
+                    <input
+                      id="pCool"
+                      type="number"
+                      min={0}
+                      className="input tabular"
+                      value={cooldownMin}
+                      onChange={(e) => setCooldownMin(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pFeeCap">Tope fee de red (ADA)</label>
+                    <input
+                      id="pFeeCap"
+                      type="number"
+                      min={0}
+                      step="any"
+                      className="input tabular"
+                      value={feeCapAda}
+                      onChange={(e) => setFeeCapAda(e.target.value)}
+                    />
+                  </div>
                 </div>
                 <div className="field">
                   <label htmlFor="pAllow">Allowlist (1 dirección por línea)</label>
@@ -391,6 +437,11 @@ export function CreateVault({
                     value={allowListRaw}
                     onChange={(e) => setAllowListRaw(e.target.value)}
                   />
+                  {liveReady && typedAllowList.length > 0 && (
+                    <span className="field-hint">
+                      Se agrega tu dirección: el cambio de cada transacción también debe estar en la allowlist.
+                    </span>
+                  )}
                 </div>
               </div>
             </details>

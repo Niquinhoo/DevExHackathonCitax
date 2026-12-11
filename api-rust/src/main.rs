@@ -1553,4 +1553,33 @@ mod tests {
         assert!(failed_rules.contains(&"spending_window"));
         assert!(failed_rules.contains(&"full_recipient_allow_list"));
     }
+
+    #[tokio::test]
+    async fn empty_state_loads_preprod_demo_seed_via_http() {
+        let dir = std::env::temp_dir().join(format!(
+            "citax-http-seed-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let state_path = dir.join("state.json");
+        let app = build_router(Arc::new(AppState::load_or_new(
+            "preprod".to_string(),
+            state_path,
+        )));
+
+        let (st, vaults) = send_json(&app, Method::GET, "/vaults", None).await;
+        assert_eq!(st, StatusCode::OK);
+        let arr = vaults.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert!(arr.iter().any(|v| v["id"] == "vault-citax-catalyst"));
+        assert!(arr.iter().any(|v| v["id"] == "vault-citax-ops-card"));
+
+        let (st, audit) = send_json(&app, Method::GET, "/audit/vault-citax-catalyst", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(audit["vault"]["id"], "vault-citax-catalyst");
+        assert!(audit["streams"].as_array().unwrap().len() >= 2);
+        assert!(audit["escrows"].as_array().unwrap().len() >= 3);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

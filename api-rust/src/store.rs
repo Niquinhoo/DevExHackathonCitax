@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const DEMO_SEED_JSON: &str = include_str!("../seed/demo.json");
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StoreData {
     #[serde(default)]
@@ -22,6 +24,22 @@ pub struct StoreData {
     pub push_subscriptions: Vec<PushSubscription>,
 }
 
+impl StoreData {
+    pub fn is_empty(&self) -> bool {
+        self.vaults.is_empty()
+            && self.proposals.is_empty()
+            && self.streams.is_empty()
+            && self.escrows.is_empty()
+    }
+}
+
+pub fn load_demo_seed() -> StoreData {
+    serde_json::from_str::<StoreData>(DEMO_SEED_JSON).unwrap_or_else(|err| {
+        eprintln!("Aviso: no se pudo parsear api-rust/seed/demo.json ({err})");
+        StoreData::default()
+    })
+}
+
 pub struct AppState {
     pub network: String,
     pub data: RwLock<StoreData>,
@@ -31,16 +49,39 @@ pub struct AppState {
 
 impl AppState {
     pub fn load_or_new(network: String, state_path: PathBuf) -> Self {
+        let mut seeded = false;
         let initial = match fs::read_to_string(&state_path) {
-            Ok(raw) => serde_json::from_str::<StoreData>(&raw).unwrap_or_else(|err| {
+            Ok(raw) if !raw.trim().is_empty() => {
+                match serde_json::from_str::<StoreData>(&raw) {
+                    Ok(parsed) if !parsed.is_empty() => parsed,
+                    Ok(_) => {
+                        seeded = true;
+                        load_demo_seed()
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "Aviso: no se pudo parsear {}, cargando seed Preprod ({err})",
+                            state_path.display()
+                        );
+                        seeded = true;
+                        load_demo_seed()
+                    }
+                }
+            }
+            _ => {
+                seeded = true;
+                load_demo_seed()
+            }
+        };
+
+        if seeded && !initial.is_empty() {
+            if let Err(err) = write_atomic_json(&state_path, &initial) {
                 eprintln!(
-                    "Aviso: no se pudo parsear {}, arrancando estado vacío ({err})",
+                    "Aviso: seed Preprod cargado en memoria (no se pudo persistir en {}: {err})",
                     state_path.display()
                 );
-                StoreData::default()
-            }),
-            Err(_) => StoreData::default(),
-        };
+            }
+        }
 
         Self {
             network,
@@ -120,4 +161,51 @@ fn write_atomic_json(path: &Path, snapshot: &StoreData) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_seed_parses_with_preprod_vaults() {
+        let seed = load_demo_seed();
+        assert_eq!(seed.vaults.len(), 2);
+        assert!(seed.vaults.iter().any(|v| v.id == "vault-citax-catalyst"));
+        assert!(seed.vaults.iter().any(|v| v.id == "vault-citax-ops-card"));
+        assert!(!seed.streams.is_empty());
+        assert!(!seed.escrows.is_empty());
+    }
+
+    #[test]
+    fn load_or_new_seeds_missing_or_empty_state_and_preserves_existing() {
+        let unique = format!("citax-seed-test-{}-{}", std::process::id(), now_ms());
+        let dir = std::env::temp_dir().join(unique);
+        let state_path = dir.join("state.json");
+
+        // 1) Missing file -> loads embedded Preprod seed and persists it
+        let state = AppState::load_or_new("preprod".to_string(), state_path.clone());
+        {
+            let data = state.data.read().unwrap();
+            assert_eq!(data.vaults.len(), 2);
+        }
+        assert!(state_path.exists());
+
+        // 2) Empty JSON object -> re-seeds
+        fs::write(&state_path, "{}").unwrap();
+        let reseeded = AppState::load_or_new("preprod".to_string(), state_path.clone());
+        assert_eq!(reseeded.data.read().unwrap().vaults.len(), 2);
+
+        // 3) Populated custom state -> preserved verbatim without overwriting
+        let mut custom = load_demo_seed();
+        custom.vaults.truncate(1);
+        custom.vaults[0].name = "Custom Persisted Vault".to_string();
+        write_atomic_json(&state_path, &custom).unwrap();
+        let preserved = AppState::load_or_new("preprod".to_string(), state_path.clone());
+        let data = preserved.data.read().unwrap();
+        assert_eq!(data.vaults.len(), 1);
+        assert_eq!(data.vaults[0].name, "Custom Persisted Vault");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

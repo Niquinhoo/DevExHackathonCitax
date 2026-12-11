@@ -87,7 +87,7 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 ---
 
 ## Slide 7 — Roadmap & Team (30 s)
-- **Dec 2026 (Done — Hackathon):** Full MVP live on Cardano `preprod` (11+ confirmed txs: `ProtocolSettings`, 2-of-3 Treasury, Atomic Batch Payroll+Escrow, 1-of-1 AI Agent Card, Hardened `milestone_escrow`), **124 automated tests (1,083 Aiken checks)**, Rust multisig & AI Sandbox API, PWA Bento Dashboard.
+- **Dec 2026 (Done — Hackathon):** Full MVP **live on Cardano `preprod` + Cloudflare Workers** (`https://citax-front.nicotrib699.workers.dev`), **18+ confirmed txs (100% of redeemers verified live)**: `ProtocolSettings`, 2-of-3 Treasury, Atomic Batch Payroll+Escrow (`ecdd1cd6`), 1-of-1 AI Agent Card (`403ec887`), `Vesting Claim` (`e988eb07`), Hardened `milestone_escrow` (`4995766f…0dec`) Approve (`66b39efb`) & Escape Hatch `Refund` while paused (`34175008`), **124 automated tests (1,083 Aiken checks)**, `SECURITY.md`, `FEEDBACK.md`, Rust multisig & AI Sandbox API, PWA Bento Dashboard with CSV export.
 - **Q1 2027:** Independent Aiken audit of `protocol_fee_guard` and `milestone_escrow`, **CIP-33 Reference Scripts** (enabling 5+ simultaneous `withdraw-0` rules under the 16 KB L1 cap), native token fee support, hardware wallet (Ledger/Trezor) testing.
 - **Q2 2027:** Cardano **Mainnet launch** onboarding the first 10 Project Catalyst Fund teams + DAO governance adapter (`ContractsLibrary DAO` credential as vault admin).
 
@@ -115,7 +115,7 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 ---
 
 ## DevEx Feedback Summary (`cardano-init` & `ContractsLibrary v0.2.0`)
-*(Concise technical feedback prepared for the Hackathon Final Submission Survey)*
+*(Full 8-item friction log with time lost and suggestions published in [`FEEDBACK.md`](../FEEDBACK.md) — concise summary ready for the Final Submission Survey)*
 
 - **What worked great:**
   - `cardano-init` delivered an immediately composable monorepo (`blueprint/plutus.json` + `.env` seam + `Justfile`), letting a 3-person team work in parallel across Aiken, MeshJS, Rust, and React without glue code.

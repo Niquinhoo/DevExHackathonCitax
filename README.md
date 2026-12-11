@@ -45,6 +45,7 @@ flowchart LR
 |---|---|
 | PWA (`citax-front`) | https://citax-front.nicotrib699.workers.dev |
 | API (`citax-api`) | https://citax-api.nicotrib699.workers.dev/health |
+| Chain via Demeter (proxy) | https://citax-front.nicotrib699.workers.dev/chain/epochs/latest |
 
 Preprod network. The first API call after idle takes a few seconds (container cold start). Deploy steps: [`DEPLOY.md`](DEPLOY.md).
 

@@ -18,16 +18,16 @@ Requirements: a Workers Paid account (Containers), Docker running (for the API i
 
 `front-react-vite/.env.cloudflare` already points `VITE_API_URL` at the `citax-api` URL above.
 
-## Auto-deploy on push to `main` (GitHub Actions)
+## Auto-deploy on push to `main` (Cloudflare Workers Builds)
 
-| Workflow | Deploys | Runs when a push to `main` touches |
-|---|---|---|
-| `.github/workflows/deploy-api.yml` | `citax-api` | `api-rust/**` |
-| `.github/workflows/deploy-front.yml` | `citax-front` | `front-react-vite/**`, `off-chain/**`, `on-chain/**` (the front bundles both) |
+Each worker is linked to this repo in the dashboard (*Worker → Settings → Build*):
 
-Both can also be run by hand (*Actions → Run workflow*). `front-react-vite/scripts/cf-build.sh` builds the blueprint with the CI-pinned Aiken, then off-chain, then the front.
+| Worker | Root directory | Build command | Deploy command | Build watch paths |
+|---|---|---|---|---|
+| `citax-api` | `api-rust` | *(none)* | `npx wrangler deploy` | `api-rust/*` |
+| `citax-front` | `front-react-vite` | `sh scripts/cf-build.sh` | `npx wrangler deploy` | `front-react-vite/*`, `off-chain/*`, `on-chain/*` (the front bundles both) |
 
-Repo secrets (one time): `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Account API token from the *Edit Cloudflare Workers* template, plus *Containers: Edit* for the API image).
+`front-react-vite/scripts/cf-build.sh` builds the blueprint with the CI-pinned Aiken, then off-chain, then the front. Runtime secrets (`DEMETER_URL` on `citax-front`) live in *Settings → Variables and secrets*; `VITE_*` values are build-time only and come from `.env.cloudflare`.
 
 ## 1. API
 

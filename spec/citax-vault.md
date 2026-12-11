@@ -4,6 +4,7 @@
 > Programmable Multisig Treasury, Business Smart Accounts, Streaming Payroll, and Milestone Escrow on Cardano.
 >
 > Built with `cardano-init` and composed with IOG's `ContractsLibrary` (`v0.2.0`).
+> Security audit & red-team threat model: [`spec/threat-model.md`](./threat-model.md).
 
 ---
 

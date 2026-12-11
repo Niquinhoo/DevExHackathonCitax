@@ -9,6 +9,15 @@ One Worker per folder. Chain access goes through Demeter (Preprod, Blockfrost-co
 
 Requirements: a Workers Paid account (Containers), Docker running (for the API image), and `npx wrangler login` once.
 
+## Live (deployed 2026-12-11)
+
+| Worker | URL | Check |
+|---|---|---|
+| `citax-api` | https://citax-api.nicotrib699.workers.dev | `/health` returns `{"status":"ok","network":"preprod",...}` |
+| `citax-front` | https://citax-front.nicotrib699.workers.dev | `/` and `/audit/<id>` load; `/chain/*` needs the `DEMETER_URL` secret |
+
+`front-react-vite/.env.cloudflare` already points `VITE_API_URL` at the `citax-api` URL above.
+
 ## 1. API
 
 ```bash

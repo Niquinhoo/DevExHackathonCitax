@@ -345,12 +345,13 @@ export class ProtocolSettings {
   async propose(
     patch: Partial<ProtocolSettingsValue>,
     now?: number,
+    ttlMs = PROPOSE_TTL_MS,
   ): Promise<{ built: BuiltTx; applyAfter: number }> {
     const validFrom = now ?? (await chainTime(this.input.provider));
     const { utxo, state, datum } = await this.fetch();
     const value = { ...state.current, ...patch };
     assertProtocolSettings(value);
-    const timing = { validFrom, applyDelay: this.input.deployment.applyDelay, ttlMs: PROPOSE_TTL_MS };
+    const timing = { validFrom, applyDelay: this.input.deployment.applyDelay, ttlMs };
     const parts = proposeParts({
       ...timing,
       script: settingsScriptFor(this.input.deployment),

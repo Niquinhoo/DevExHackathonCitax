@@ -1,8 +1,15 @@
-import { serializeData } from "@meshsdk/core";
+import { type IFetcher, serializeData, type UTxO } from "@meshsdk/core";
 import { vestingDatumToData } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
-import { computeVestedPreview, decodeVestingDatum, payrollDatum, payrollLockParts } from "./payroll.js";
+import {
+  computeVestedPreview,
+  decodeVestingDatum,
+  findPayrolls,
+  lovelaceOf,
+  payrollDatum,
+  payrollLockParts,
+} from "./payroll.js";
 
 const T0 = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -36,5 +43,42 @@ describe("Payroll (Linear Vesting)", () => {
     expect(() => payrollDatum({ ...TERMS, amountLovelace: 0n })).toThrow(/> 0/);
     expect(() => payrollLockParts({ ...TERMS, recoveryTime: TERMS.endTime }, 0)).toThrow(/schedule/);
     expect(payrollLockParts(TERMS, 0)).toHaveLength(1);
+  });
+
+  it("extracts lovelaceOf, rejects invalid datums, and filters findPayrolls by beneficiary", async () => {
+    const validCbor = serializeData(vestingDatumToData(payrollDatum(TERMS)), "Mesh");
+    const otherCbor = serializeData(
+      vestingDatumToData(payrollDatum({ ...TERMS, beneficiary: { kind: "key", hash: "99".repeat(28) } })),
+      "Mesh",
+    );
+    const utxos: UTxO[] = [
+      {
+        input: { txHash: "aa".repeat(32), outputIndex: 0 },
+        output: { address: "addr_test1", amount: [{ unit: "lovelace", quantity: "300000000" }], plutusData: validCbor },
+      },
+      {
+        input: { txHash: "bb".repeat(32), outputIndex: 0 },
+        output: { address: "addr_test1", amount: [{ unit: "lovelace", quantity: "100000000" }], plutusData: otherCbor },
+      },
+      {
+        input: { txHash: "cc".repeat(32), outputIndex: 0 },
+        output: { address: "addr_test1", amount: [], plutusData: "d87980" },
+      },
+      {
+        input: { txHash: "dd".repeat(32), outputIndex: 0 },
+        output: { address: "addr_test1", amount: [] },
+      },
+    ];
+
+    expect(lovelaceOf(utxos[0]!)).toBe(300_000_000n);
+    expect(lovelaceOf(utxos[3]!)).toBe(0n);
+    expect(() => decodeVestingDatum("d87980")).toThrow(/VestingDatum/);
+
+    const fetcher = { fetchAddressUTxOs: async () => utxos } as unknown as IFetcher;
+    const all = await findPayrolls(fetcher, 0);
+    expect(all).toHaveLength(2);
+    const filtered = await findPayrolls(fetcher, 0, TERMS.beneficiary.hash);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]!.utxo.input.txHash).toBe("aa".repeat(32));
   });
 });

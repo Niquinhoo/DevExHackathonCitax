@@ -249,6 +249,7 @@ export async function waitForTx(
   address?: string,
   timeoutMs = 180_000,
 ): Promise<void> {
+  const pollMs = provider instanceof YaciProvider ? 500 : 2000;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -261,7 +262,7 @@ export async function waitForTx(
     } catch {
       // not indexed yet
     }
-    await wait(2000);
+    await wait(pollMs);
   }
   throw new Error(`tx ${txHash} was not confirmed in time`);
 }
@@ -275,12 +276,13 @@ export async function waitUntil(
   time: number,
   timeoutMs = 600_000,
 ): Promise<void> {
+  const pollMs = provider instanceof YaciProvider ? 500 : 2000;
   const ms = time - Date.now();
   if (ms > 0) await wait(ms);
   const deadline = Date.now() + timeoutMs;
   while ((await chainTime(provider)) < time) {
     if (Date.now() > deadline) throw new Error("the chain did not advance in time");
-    await wait(2000);
+    await wait(pollMs);
   }
 }
 

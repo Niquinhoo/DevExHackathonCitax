@@ -1,0 +1,24 @@
+{
+  // api-rust on Cloudflare Containers: this Worker forwards every request to the
+  // Axum binary built from ./Dockerfile. Deploy: npm run deploy (needs Docker running).
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "citax-api",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "containers": [
+    {
+      "class_name": "ApiContainer",
+      "image": "./Dockerfile",
+      // One instance: the API keeps its state in memory + a JSON file inside the container.
+      "max_instances": 1,
+      "instance_type": "lite"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "API", "class_name": "ApiContainer" }]
+  },
+  "exports": {
+    "ApiContainer": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "observability": { "enabled": true }
+}

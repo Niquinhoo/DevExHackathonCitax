@@ -25,6 +25,7 @@ import {
   IconVault,
   IconX,
 } from "./Icons";
+import { StakingYieldCard } from "./StakingYieldCard";
 
 interface CreateVaultProps {
   vaults: Vault[];
@@ -276,6 +277,9 @@ export function CreateVault({
         </div>
       </div>
 
+      {/* Self-Funding Staked Treasury (Cardano native staking advantage) */}
+      <StakingYieldCard />
+
       {/* Create Sheet */}
       {preset && (
         <div
@@ -445,6 +449,18 @@ export function CreateVault({
                 </div>
               </div>
             </details>
+
+            {preset.kind === "treasury" && (
+              <details className="tech-details">
+                <summary>
+                  <span>Calculadora Self-Funding Staked Treasury (~3% APY)</span>
+                  <IconChevronDown size={14} />
+                </summary>
+                <div className="tech-details-body">
+                  <StakingYieldCard compact defaultBalanceAda={60_000} />
+                </div>
+              </details>
+            )}
 
             {!inlineBudget.fitsInlineL1 && (
               <div className="note-box danger">

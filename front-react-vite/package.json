@@ -8,6 +8,7 @@
     "prebuild": "npm --prefix ../off-chain run build",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "vitest",
     "preview": "vite preview",
     "deploy": "npm run build -- --mode cloudflare && wrangler deploy"
   },
@@ -27,6 +28,7 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vite-plugin-node-polyfills": "^0.28.0",
+    "vitest": "^5.1.2",
     "wrangler": "^4.172.1"
   }
 }

@@ -31,7 +31,7 @@ All contracts, vaults, and live demo flows are deployed and confirmed on **Carda
 | Component | Script Address / Policy ID | Launch / Mint Tx |
 |---|---|---|
 | `ProtocolSettings` (Global: `50 bps`, `1.5 ADA` min, `paused=false`) | Addr: `addr_test1wzl7k5kv2xpjxepl3jcjw0gm0tx4upw5vf3fasd4z8j9p8czvfvem`<br>NFT Policy: `bfeb52cc518323643f8cb1273d1b7acd5e05d462629ec1b511e4509f` | [`9bcb3ef0…3068`](https://preprod.cardanoscan.io/transaction/9bcb3ef0a55710dd2908b645300d2a271675ed7cf429a02e8e23ef6df9333068) |
-| `milestone_escrow` (Plutus V3) | Addr: `addr_test1wp02gra4zp3z532uswsplna3khzdz3w0wtt7pgy5rv20laqevtkjc`<br>Script Hash: `5ea40fb510622a455c83a01fcfb1b5c4d145cf72d7e0a0941b14fff4` | Parameterized by `ProtocolSettings` NFT |
+| `milestone_escrow` (Plutus V3) | Addr: `addr_test1wp02gra4zp3z532uswsplna3khzdz3w0wtt7pgy5rv20laqevtkjc`<br>Script Hash: `5ea40fb510622a455c83a01fcfb1b5c4d145cf72d7e0a0941b14fff4` | Parameterized by `ProtocolSettings` NFT. Deployed from the build before the L1/L2 escrow fixes (spec §6); redeploy pending. |
 | `Linear Vesting` (ContractsLibrary v0.2.0) | Addr: `addr_test1wq3dukum8kmu960hemu584wg5mnxwxf3zsege9nkya4ghvg0mmkaq` | Funded in [`ecdd1cd6…2446`](https://preprod.cardanoscan.io/transaction/ecdd1cd61e5f90df4f6825bc53f880dc76153fbaf15df6adb69e5cc9d15f2446) |
 | **Demo Main Treasury (`main-treasury`, 2-of-3)** — `400 ADA` live | Addr: `addr_test1wqx0e8e6xa7n3u9t84sy5mqyxqhwepqnpr7rezr6ekvj6ngs6gujr`<br>Wallet Policy: `0cfc9f3a377d38f0ab3d604a6c04302eec841308fc3c887acd992d4d`<br>`protocol_fee_guard`: `11045f6db09377101ca0da6b94d6008721daad7cde6ca86bc1e498f6` | Config: [`9c6e8774…9a18`](https://preprod.cardanoscan.io/transaction/9c6e877487873df5edd1078b261f564eafd5ae78f24732e5aef56e4f7f589a18)<br>Mint: [`06ff7c73…acaf`](https://preprod.cardanoscan.io/transaction/06ff7c73ab997f5e11c2d2f0efae50884435f9cdc9cab3474e104cc28acbacaf) |
 | **Demo AI Agent Card (`ai-agent-card`, 1-of-1)** — `186.5 ADA` live (`spendingLimit < 100 ADA`, `allowList`, `protocol_fee_guard`) | Addr: `addr_test1wppkzqsk5fekfwfqxytza33snyue7uy3j6gvp4m63yj399q8wwflc`<br>Wallet Policy: `43610216a27364b92031162ec63099399f70919690c0d77a89251294`<br>`protocol_fee_guard`: `0b1d4492212c3a669cb59e5ae0661924b1204f63d421f06eecb3f0a5` | Config: [`972d3186…06db`](https://preprod.cardanoscan.io/transaction/972d3186e2de5bc6c048dcfefd384df73f94e40d40f250357fe34ef760d706db)<br>Mint: [`5cae7439…765c`](https://preprod.cardanoscan.io/transaction/5cae7439f48ece1f29f6e0441339f7141c574be822979073023db7d72b21765c) |
@@ -53,7 +53,7 @@ All contracts, vaults, and live demo flows are deployed and confirmed on **Carda
 
 ```bash
 just build      # Compiles on-chain Aiken -> blueprint/plutus.json, then builds off-chain MeshJS
-just test       # Builds blueprint + runs 90 Aiken tests + 24 off-chain unit tests + Yaci DevKit E2E
+just test       # Builds blueprint + runs 93 Aiken tests + 24 off-chain unit tests + Yaci DevKit E2E
 just api        # Runs Rust/Axum multisig & audit API on :8080 (copy api-rust/.env.example -> .env)
 just frontend   # Runs React/Vite PWA against preprod (copy front-react-vite/.env.example -> .env)
 ```
@@ -74,7 +74,7 @@ Cardano (Yaci DevKit / Preprod)
    └── Custom Aiken v1.1.24 (Plutus V3): protocol_fee_guard · milestone_escrow
 ```
 
-Key security invariants verified by 90 unit, adversarial and property Aiken tests (`just test-on-chain`) and full devnet E2E (`just test`):
+Key security invariants verified by 93 unit, adversarial and property Aiken tests (`just test-on-chain`) and full devnet E2E (`just test`):
 
 - **Anti-Double-Satisfaction:** `protocol_fee_guard` tags fee outputs with `InlineDatum(FeeTag { wallet, wallet_token_name })`; `milestone_escrow` tags payout & fee outputs with `InlineDatum(EscrowPayoutTag { escrow_ref })`.
 - **Authenticated Settings:** `settings_policy` and `settings_token_name` are compile-time validator parameters, never read from untrusted datums.
@@ -88,7 +88,7 @@ See the full protocol specification in [spec/citax-vault.md](spec/citax-vault.md
 
 | Directory | Contents |
 |---|---|
-| `on-chain/` | Aiken validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers, and 90 unit, attack and property tests |
+| `on-chain/` | Aiken validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers, and 93 unit, attack and property tests |
 | `off-chain/` | Browser-safe MeshJS v2 builders, CLI deploy tool, Vitest unit suite, and Yaci DevKit E2E |
 | `api-rust/` | Rust/Axum multisig proposal coordinator (with batch `recipients[]`), `/vaults/{id}/agent-simulate`, `/audit/:vault_id`, Web Push, and 7 unit tests |
 | `front-react-vite/` | React + Vite PWA virtual wallet with CIP-30, 3 presets, Pre-Flight simulator, Batch Payroll (`Lote 1 firma`), AI Agent Sandbox, and `/audit/:id` |

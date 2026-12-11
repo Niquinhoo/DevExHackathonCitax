@@ -39,6 +39,15 @@ flowchart LR
 
 ---
 
+## Live Demo (Cloudflare Workers)
+
+| Worker | URL |
+|---|---|
+| PWA (`citax-front`) | https://citax-front.nicotrib699.workers.dev |
+| API (`citax-api`) | https://citax-api.nicotrib699.workers.dev/health |
+
+Preprod network. The first API call after idle takes a few seconds (container cold start). Deploy steps: [`DEPLOY.md`](DEPLOY.md).
+
 ## Preprod Deployment (Live & Verified)
 
 All contracts, vaults, and 100% of redeemers are confirmed on **Cardano Preprod** ([`off-chain/deployments/preprod.json`](off-chain/deployments/preprod.json)):

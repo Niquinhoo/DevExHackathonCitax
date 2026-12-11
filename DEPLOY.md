@@ -9,6 +9,26 @@ One Worker per folder. Chain access goes through Demeter (Preprod, Blockfrost-co
 
 Requirements: a Workers Paid account (Containers), Docker running (for the API image), and `npx wrangler login` once.
 
+## Live (deployed 2026-12-11)
+
+| Worker | URL | Check |
+|---|---|---|
+| `citax-api` | https://citax-api.nicotrib699.workers.dev | `/health` returns `{"status":"ok","network":"preprod",...}` |
+| `citax-front` | https://citax-front.nicotrib699.workers.dev | `/` and `/audit/<id>` load; `/chain/*` needs the `DEMETER_URL` secret |
+
+`front-react-vite/.env.cloudflare` already points `VITE_API_URL` at the `citax-api` URL above.
+
+## Auto-deploy on push to `main` (GitHub Actions)
+
+| Workflow | Deploys | Runs when a push to `main` touches |
+|---|---|---|
+| `.github/workflows/deploy-api.yml` | `citax-api` | `api-rust/**` |
+| `.github/workflows/deploy-front.yml` | `citax-front` | `front-react-vite/**`, `off-chain/**`, `on-chain/**` (the front bundles both) |
+
+Both can also be run by hand (*Actions → Run workflow*). `front-react-vite/scripts/cf-build.sh` builds the blueprint with the CI-pinned Aiken, then off-chain, then the front.
+
+Repo secrets (one time): `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Account API token from the *Edit Cloudflare Workers* template, plus *Containers: Edit* for the API image).
+
 ## 1. API
 
 ```bash

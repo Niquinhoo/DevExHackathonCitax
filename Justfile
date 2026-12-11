@@ -34,30 +34,62 @@ test-integration:
     @just -f devnet/Justfile test
 
 # --- Frontend (React + Vite) ---
-# Corre el front contra preprod. Requiere front-react-vite/.env (ver .env.example).
-# Compila on-chain + off-chain primero si aún no existe el paquete compilado.
+build-frontend: build
+    @echo '{{BOLD + CYAN}}▶ frontend · building · React + Vite{{NORMAL}}'
+    cd front-react-vite && npm run build
+
+lint-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · linting · oxlint{{NORMAL}}'
+    cd front-react-vite && npm run lint
+
+test-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · testing · Vitest{{NORMAL}}'
+    cd front-react-vite && npm test -- --run
+
+clean-frontend:
+    rm -rf front-react-vite/dist
+
+# Corre el front contra preprod (modo dev interactivo, fuera de agregados).
+# Requiere front-react-vite/.env (ver .env.example).
 frontend: build
-    @echo '{{BOLD + CYAN}}▶ frontend · React + Vite · preprod{{NORMAL}}'
+    @echo '{{BOLD + CYAN}}▶ frontend · dev server · React + Vite (preprod){{NORMAL}}'
     cd front-react-vite && npm install && npm run dev
 
-# --- API (Rust) ---
+# --- API (Rust / Axum) ---
+build-api:
+    @echo '{{BOLD + CYAN}}▶ api-rust · building · Cargo{{NORMAL}}'
+    cd api-rust && cargo build --locked
+
+test-api:
+    @echo '{{BOLD + CYAN}}▶ api-rust · testing · Cargo{{NORMAL}}'
+    cd api-rust && cargo test --locked
+
+clean-api:
+    cd api-rust && cargo clean
+
+# Corre la API en modo servidor local (interactivo, fuera de agregados).
 api:
-    @echo '{{BOLD + CYAN}}▶ api · Rust{{NORMAL}}'
+    @echo '{{BOLD + CYAN}}▶ api-rust · dev server · Axum{{NORMAL}}'
     cd api-rust && cargo run
 
 # --- Aggregate tasks ---
+# Core Cardano protocol build (Aiken blueprint + MeshJS off-chain; CI-safe without Rust).
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
-# each component's tests in role order. A fullstack `protocol` component is the
-# blueprint producer, so it builds and tests first.
+# each component's tests in role order.
 test: build-on-chain test-on-chain test-off-chain test-integration
-    @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
+    @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All protocol tests passed  {{NORMAL}}'
+
+# Full 4-stack verification (on-chain + off-chain + api-rust + front-react-vite + devnet).
+check-all: build-on-chain test-on-chain build-off-chain test-off-chain test-api build-frontend lint-frontend test-frontend test-integration
+    @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  Full 4-stack check passed  {{NORMAL}}'
 
 clean:
     just -f on-chain/Justfile clean
     just -f off-chain/Justfile clean
     just -f devnet/Justfile clean
+    rm -rf front-react-vite/dist
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'

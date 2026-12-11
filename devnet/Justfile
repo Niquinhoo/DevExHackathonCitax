@@ -24,6 +24,8 @@ build:
 # The lifecycle lives in a script so teardown is guaranteed even on failure;
 # the assertions live in integration.test.mjs (standalone, Node built-in fetch,
 # reads ../blueprint/plutus.json if present).
+# scripts/devnet-test.sh prints an explicit WARN banner when yaci-devkit is
+# missing (never skips silently); set CARDANO_INIT_REQUIRE_DEVNET=1 to fail hard.
 test:
     @sh scripts/devnet-test.sh
 

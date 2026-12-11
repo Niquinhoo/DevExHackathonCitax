@@ -28,9 +28,11 @@ if ! command -v yaci-devkit >/dev/null 2>&1; then
     echo "  Install it: npm install -g @bloxbean/yaci-devkit"
     exit 1
   fi
-  echo "• yaci-devkit not installed — running the test without a devnet (it will skip)."
-  echo "  Install it for the full integration test:"
-  echo "  npm install -g @bloxbean/yaci-devkit"
+  echo "========================================================================"
+  echo "WARN: devnet E2E SKIPPED (yaci-devkit not found in PATH)"
+  echo "      Install: npm install -g @bloxbean/yaci-devkit"
+  echo "      Set CARDANO_INIT_REQUIRE_DEVNET=1 to turn this skip into an error."
+  echo "========================================================================"
   exec node integration.test.mjs
 fi
 

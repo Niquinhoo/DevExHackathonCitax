@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "prebuild": "npm --prefix ../off-chain run build",
-    "build": "tsc -b && vite build",
-    "lint": "oxlint",
-    "test": "vitest",
+    "build": "tsc -b && tsc -p tsconfig.worker.json --noEmit && vite build",
+    "build:ci": "tsc -b && tsc -p tsconfig.worker.json --noEmit && vite build",
+    "lint": "oxlint src worker",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "preview": "vite preview",
     "deploy": "npm run build -- --mode cloudflare && wrangler deploy"
   },
@@ -24,6 +26,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",

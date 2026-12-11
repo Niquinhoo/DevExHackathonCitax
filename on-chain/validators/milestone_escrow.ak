@@ -961,3 +961,23 @@ test prop_escrow_refund_accepts_any_lower_bound_at_or_after_deadline(
     refund_tx([test_payer_vkh], after(test_deadline + delay)),
   )
 }
+
+// Cross-validator double satisfaction (Threat Model V3):
+// A fee output carrying protocol_fee_guard's FeeTag (2 fields: Credential + ByteArray)
+// in a combined vault Spend + escrow Approve tx must NOT satisfy milestone_escrow's EscrowPayoutTag.
+test fail_approve_vault_fee_tag_cannot_satisfy_escrow_fee() fail {
+  let own_ref = mock_output_reference(0)
+  let vault_fee_tag: Data = (test_payer_cred(), #"7661756c74")
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 500_000_000)],
+      extra_signatories: [test_payer_vkh],
+      outputs: [
+        mock_tagged_output(test_payee_addr(), 497_500_000, tag_of(own_ref)),
+        mock_tagged_output(test_fee_collector_addr(), 2_500_000, vault_fee_tag),
+      ],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
+}

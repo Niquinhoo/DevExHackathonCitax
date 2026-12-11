@@ -614,3 +614,14 @@ test prop_guard_rejects_any_fee_shortfall(
       |> with_protocol_settings(settings)
   !run_withdraw(tx)
 }
+
+// Cross-validator double satisfaction (Threat Model V3):
+// An output carrying an EscrowPayoutTag-like datum (Constr(0, [OutputReference]))
+// from a milestone_escrow Approve in the same tx must NOT satisfy protocol_fee_guard's FeeTag.
+test fail_spend_escrow_payout_tag_cannot_satisfy_vault_fee() fail {
+  let escrow_like_tag: Data = mock_output_reference(0)
+  let tx =
+    spend_tx(1_000_000_000, 500_000_000, 2_500_000, escrow_like_tag)
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_withdraw(tx)
+}

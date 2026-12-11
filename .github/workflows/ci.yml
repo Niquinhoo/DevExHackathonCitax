@@ -4,9 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -17,114 +19,446 @@ env:
   AIKEN_VERSION: v1.1.24
   JUST_VERSION: 1.40.0
   YACI_DEVKIT_VERSION: 0.12.0
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build-test:
-    name: Build + unit tests (on-chain, off-chain)
+  # ---------------------------------------------------------------------------
+  # PR-only path filter (0s / 0 billed minutes on push to main & manual runs).
+  # On PRs, skips untouched suites (e.g. e2e-devnet or api-rust) to save
+  # GitHub Actions minutes while keeping 100% coverage mandatory on main.
+  # ---------------------------------------------------------------------------
+  changes:
+    name: Detect changed components (PR only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.filter.outputs.core }}
+      rust: ${{ steps.filter.outputs.rust }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            core:
+              - 'on-chain/**'
+              - 'off-chain/**'
+              - 'front-react-vite/**'
+              - 'devnet/**'
+              - 'api-rust/worker/**'
+              - 'Justfile'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'api-rust/**'
+              - '.github/workflows/ci.yml'
+            e2e:
+              - 'on-chain/**'
+              - 'off-chain/**'
+              - 'devnet/**'
+              - 'Justfile'
+              - '.github/workflows/ci.yml'
+
+  # ---------------------------------------------------------------------------
+  # 1. Core checks (1 VM, 4 vCPUs): on-chain + repo hygiene + off-chain +
+  #    frontend + Cloudflare workers + cross-repo oxlint + V8 coverage.
+  #    Consolidating 4 small VMs into 1 eliminates 3 VM boots, 3 checkouts,
+  #    duplicate off-chain npm ci/builds, and artifact transfer (~45s / 1 min).
+  # ---------------------------------------------------------------------------
+  core-checks:
+    name: Core suite (Aiken, MeshJS, Frontend, Workers & Hygiene)
+    needs: [changes]
+    if: >-
+      always() && !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.core == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            off-chain/package-lock.json
+            front-react-vite/package-lock.json
+
+      - name: Cache Aiken & just binaries
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin
+          key: tools-${{ runner.os }}-aiken-${{ env.AIKEN_VERSION }}-just-${{ env.JUST_VERSION }}
+
+      - name: Install aiken and just (on cache miss)
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C "$HOME/.local/bin" aiken-x86_64-unknown-linux-musl/aiken
+          curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C "$HOME/.local/bin" just
+
+      - name: Add cached tools to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Aiken packages
+        uses: actions/cache@v4
+        with:
+          path: on-chain/build/packages
+          key: aiken-pkgs-${{ runner.os }}-${{ env.AIKEN_VERSION }}-${{ hashFiles('on-chain/aiken.lock') }}
+
+      - name: Phase 1 (parallel) — Aiken build/tests + Repo hygiene + npm installs
+        id: phase1
+        run: |
+          set -euo pipefail
+
+          # Worker A: Aiken build, blueprint contract check, 93 tests & advisory fmt
+          (
+            just build-on-chain
+            node -e '
+              const fs = require("node:fs");
+              const bp = JSON.parse(fs.readFileSync("blueprint/plutus.json", "utf8"));
+              if (bp.preamble?.plutusVersion !== "v3") throw new Error("Expected Plutus v3 blueprint");
+              const titles = (bp.validators || []).map((v) => v.title);
+              for (const req of ["protocol_fee_guard", "milestone_escrow"]) {
+                if (!titles.some((t) => t.includes(req))) {
+                  throw new Error(`Missing required validator "${req}" in blueprint`);
+                }
+              }
+              console.log(`Blueprint OK: ${titles.length} validator entries`);
+            '
+            just test-on-chain | tee aiken-test.log
+            if (cd on-chain && aiken fmt --check >/dev/null 2>&1); then
+              echo "clean" > aiken-fmt.status
+            else
+              echo "needs fmt" > aiken-fmt.status
+            fi
+          ) > aiken.out 2>&1 &
+          PID_AIKEN=$!
+
+          # Worker B: Repo hygiene, ShellCheck, Node syntax & graceful degradation
+          (
+            shellcheck -s sh -S warning devnet/scripts/devnet-test.sh
+            node --check devnet/integration.test.mjs
+            node --check devnet/scripts/set-env.mjs
+            node --check off-chain/scripts/bundle-blueprint.mjs
+            INDEXER_URL="" node devnet/integration.test.mjs
+            node -e '
+              const fs = require("node:fs");
+              for (const file of [
+                "off-chain/deployments/preprod.json",
+                "front-react-vite/public/manifest.webmanifest",
+                "front-react-vite/.oxlintrc.json",
+              ]) JSON.parse(fs.readFileSync(file, "utf8"));
+              for (const envExample of [
+                "off-chain/.env.example",
+                "api-rust/.env.example",
+                "front-react-vite/.env.example",
+              ]) if (!fs.existsSync(envExample)) throw new Error(`Missing ${envExample}`);
+              console.log("Repo hygiene & JSON configs OK");
+            '
+            TRACKED=$(git ls-files blueprint/plutus.json on-chain/plutus.json off-chain/.env .env.local)
+            if [ -n "$TRACKED" ]; then
+              echo "Error: generated blueprint or secret env file is tracked in git: $TRACKED"
+              exit 1
+            fi
+          ) > hygiene.out 2>&1 &
+          PID_HYGIENE=$!
+
+          # Foreground: sequential npm ci (avoids _cacache lock contention) overlapped with Aiken
+          npm --prefix off-chain ci --no-fund --no-audit
+          npm --prefix front-react-vite ci --no-fund --no-audit
+
+          FAIL=0
+          if ! wait "$PID_AIKEN"; then FAIL=1; fi
+          echo "=== On-chain (Aiken) ==="
+          cat aiken.out
+          if ! wait "$PID_HYGIENE"; then FAIL=1; fi
+          echo "=== Repo Hygiene ==="
+          cat hygiene.out
+          exit "$FAIL"
+
+      - name: Phase 2 — Build off-chain package once (blueprint + tsc)
+        working-directory: off-chain
+        run: npm run build
+
+      - name: Phase 3 (parallel) — Cross-repo oxlint, off-chain & frontend coverage, frontend build
+        run: |
+          set -euo pipefail
+
+          # Run oxlint across all TS/TSX & Cloudflare Workers (<250ms)
+          ./front-react-vite/node_modules/.bin/oxlint \
+            front-react-vite/src front-react-vite/worker off-chain/src api-rust/worker
+
+          # Parallel on 4 vCPUs: off-chain tests+cov, front tests+cov, front tsc+worker+vite build
+          (cd off-chain && npx vitest run --coverage --passWithNoTests) > offchain-test.out 2>&1 &
+          PID_OFF=$!
+
+          (cd front-react-vite && npm run test:coverage) > front-test.out 2>&1 &
+          PID_FRONT_TEST=$!
+
+          (cd front-react-vite && npm run build:ci) > front-build.out 2>&1 &
+          PID_FRONT_BUILD=$!
+
+          FAIL=0
+          if ! wait "$PID_OFF"; then FAIL=1; fi
+          echo "=== Off-chain Unit Tests & Coverage ==="
+          cat offchain-test.out
+
+          if ! wait "$PID_FRONT_TEST"; then FAIL=1; fi
+          echo "=== Frontend & Worker Unit Tests & Coverage ==="
+          cat front-test.out
+
+          if ! wait "$PID_FRONT_BUILD"; then FAIL=1; fi
+          echo "=== Frontend & Worker Typecheck + Vite Build ==="
+          cat front-build.out
+
+          exit "$FAIL"
+
+      - name: Publish core coverage summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const lines = ["### Core Suite Summary (Aiken + MeshJS + Frontend + Workers)"];
+            if (fs.existsSync("aiken-test.log")) {
+              const raw = fs.readFileSync("aiken-test.log", "utf8");
+              const m = raw.match(/Summary[^\r\n]*/);
+              const fmt = fs.existsSync("aiken-fmt.status") ? fs.readFileSync("aiken-fmt.status", "utf8").trim() : "n/a";
+              lines.push(`- **On-chain (Aiken):** \`${m ? m[0].trim() : "completed"}\` · fmt: ${fmt}`);
+            }
+            const addCov = (label, file) => {
+              if (!fs.existsSync(file)) return;
+              const t = JSON.parse(fs.readFileSync(file, "utf8")).total;
+              lines.push(`| ${label} | ${t.statements.pct}% | ${t.branches.pct}% | ${t.functions.pct}% | ${t.lines.pct}% |`);
+            };
+            lines.push("", "| Component | Stmts | Branch | Funcs | Lines |", "|---|---|---|---|---|");
+            addCov("Off-chain (unit)", "off-chain/coverage/coverage-summary.json");
+            addCov("Frontend + CF Worker", "front-react-vite/coverage/coverage-summary.json");
+            lines.push("");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+          '
+
+  # ---------------------------------------------------------------------------
+  # 2. Backend API (Rust / Axum): fmt, clippy correctness & full test suite.
+  #    Runs at t=0s in parallel (~45s / 1 billed minute cached).
+  # ---------------------------------------------------------------------------
+  api-rust:
+    name: Backend API fmt, clippy & tests (api-rust)
+    needs: [changes]
+    if: >-
+      always() && !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.rust == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: api-rust
+
+      - name: Check Rust formatting
+        working-directory: api-rust
+        run: cargo fmt --check
+
+      - name: Clippy static analysis (correctness gate)
+        working-directory: api-rust
+        run: cargo clippy --all-targets --locked -- -D clippy::correctness
+
+      - name: Run Rust test suite
+        working-directory: api-rust
+        run: cargo test --locked
+
+  # ---------------------------------------------------------------------------
+  # 3. Full E2E on Yaci DevKit (starts immediately at t=0s, zero wait on other
+  #    jobs). Boots Yaci in background FIRST while building blueprint & running
+  #    off-chain npm ci so setup time is hidden behind devnet boot (~1.5 min).
+  # ---------------------------------------------------------------------------
+  e2e-devnet:
+    name: E2E on Yaci devnet (smoke + Citax Vault)
+    needs: [changes]
+    if: >-
+      always() && !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.e2e == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: off-chain/package-lock.json
-      - name: Install aiken and just
-        run: |
-          curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
-          curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin just
-          aiken --version && just --version
-      - name: Build (blueprint first, then off-chain)
-        run: just build
-      - name: On-chain tests
-        run: just test-on-chain
-      - name: Off-chain tests (devnet E2E skips here)
-        run: just test-off-chain
 
-  api-rust:
-    name: Backend API tests (api-rust)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - name: Cache Aiken & just binaries
+        id: tools-cache
+        uses: actions/cache@v4
         with:
-          workspaces: api-rust
-      - name: Cargo check & test
-        working-directory: api-rust
-        run: cargo test --locked
+          path: ~/.local/bin
+          key: tools-${{ runner.os }}-aiken-${{ env.AIKEN_VERSION }}-just-${{ env.JUST_VERSION }}
 
-  frontend:
-    name: Frontend build & lint (front-react-vite)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install aiken and just
+      - name: Install aiken and just (on cache miss)
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: |
+          mkdir -p "$HOME/.local/bin"
           curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
+            | tar -xz --strip-components=1 -C "$HOME/.local/bin" aiken-x86_64-unknown-linux-musl/aiken
           curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin just
-      - name: Build blueprint & off-chain package
-        run: just build
-      - name: Install, build, lint & test frontend
-        working-directory: front-react-vite
-        run: |
-          npm ci --no-fund --no-audit
-          npm run build
-          npx oxlint src
-          npm test -- --run
+            | tar -xz -C "$HOME/.local/bin" just
 
-  e2e-devnet:
-    name: E2E on Yaci devnet
-    needs: build-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Add cached tools to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Aiken packages
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: off-chain/package-lock.json
-      - name: Install aiken, just and yaci-devkit
+          path: on-chain/build/packages
+          key: aiken-pkgs-${{ runner.os }}-${{ env.AIKEN_VERSION }}-${{ hashFiles('on-chain/aiken.lock') }}
+
+      - name: Cache yaci-devkit npm package
+        id: yaci-npm-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.yaci-npm
+          key: yaci-npm-${{ runner.os }}-node22-${{ env.YACI_DEVKIT_VERSION }}
+
+      - name: Install yaci-devkit (on cache miss)
+        if: steps.yaci-npm-cache.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL "https://github.com/aiken-lang/aiken/releases/download/${AIKEN_VERSION}/aiken-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz --strip-components=1 -C /usr/local/bin aiken-x86_64-unknown-linux-musl/aiken
-          curl -fsSL "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin just
-          npm install -g --fetch-retries=5 --fetch-timeout=600000 "@bloxbean/yaci-devkit@${YACI_DEVKIT_VERSION}"
-      - name: Build blueprint and off-chain deps
+          mkdir -p "$HOME/.yaci-npm"
+          npm install --prefix "$HOME/.yaci-npm" --no-fund --no-audit \
+            --fetch-retries=5 --fetch-timeout=600000 \
+            "@bloxbean/yaci-devkit@${YACI_DEVKIT_VERSION}"
+
+      - name: Cache Yaci DevKit runtime binaries (excluding mutable cluster state)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.yaci-cli
+            !~/.yaci-cli/local-clusters
+            !~/.yaci-cli/logs
+            !~/.yaci-cli/*.pid
+            !~/.yaci-cli/yaci-cli.history
+          key: yaci-bins-${{ runner.os }}-${{ env.YACI_DEVKIT_VERSION }}
+
+      - name: Boot Yaci devnet in background while building blueprint & off-chain deps
         run: |
-          just build-on-chain
-          npm --prefix off-chain ci --no-fund --no-audit
-          npm --prefix off-chain run bundle-blueprint
-      - name: Start devnet
-        run: |
+          set -euo pipefail
+          rm -rf "$HOME/.yaci-cli/local-clusters" "$HOME/.yaci-cli/"*.pid
+          export PATH="$HOME/.yaci-npm/node_modules/.bin:$PATH"
           nohup yaci-devkit up --enable-yaci-store > yaci.log 2>&1 &
-          for i in $(seq 1 90); do
-            if curl -fs http://localhost:8080/api/v1/blocks/latest >/dev/null \
-              && curl -fs http://localhost:10000/local-cluster/api/admin/devnet/tip >/dev/null; then
-              echo "devnet up after ${i}x2s"; exit 0
-            fi
-            sleep 2
-          done
-          tail -n 80 yaci.log; exit 1
-      - name: Citax end-to-end
+
+          # Overlapped with Yaci boot (~15s hidden behind devnet startup)
+          just build-on-chain &
+          PID_BP=$!
+          npm --prefix off-chain ci --no-fund --no-audit
+          wait "$PID_BP"
+          npm --prefix off-chain run bundle-blueprint
+
+          # Wait for live block production + faucet topup readiness (1s poll)
+          node -e '
+            const blockUrl = "http://localhost:8080/api/v1/blocks/latest";
+            const tipUrl = "http://localhost:10000/local-cluster/api/admin/devnet/tip";
+            const faucetUrl = "http://localhost:10000/local-cluster/api/addresses/topup";
+            const probeAddr = "addr_test1vqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqd9tg5t";
+            const started = Date.now();
+            const deadline = started + 180_000;
+            let firstHeight;
+            let chainReady = false;
+            let lastErr = "starting";
+            (async () => {
+              while (Date.now() < deadline) {
+                try {
+                  if (!chainReady) {
+                    const [bRes, tRes] = await Promise.all([
+                      fetch(blockUrl, { signal: AbortSignal.timeout(5000) }),
+                      fetch(tipUrl, { signal: AbortSignal.timeout(5000) }),
+                    ]);
+                    if (bRes.ok && tRes.ok) {
+                      const block = await bRes.json();
+                      const { tips } = await tRes.json();
+                      const tip = tips?.find((v) => v.nodeName === "node-1");
+                      if (Number.isInteger(tip?.blockNumber) && Number.isInteger(block.height)) {
+                        firstHeight ??= tip.blockNumber;
+                        chainReady = tip.blockNumber > firstHeight && block.height >= firstHeight;
+                      }
+                    }
+                  }
+                  if (chainReady) {
+                    const fRes = await fetch(faucetUrl, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ address: probeAddr, adaAmount: 2 }),
+                      signal: AbortSignal.timeout(20000),
+                    });
+                    if (fRes.ok) {
+                      console.log(`Devnet + faucet ready in ${Math.round((Date.now() - started) / 1000)}s after build`);
+                      process.exit(0);
+                    }
+                    lastErr = `faucet HTTP ${fRes.status}`;
+                  }
+                } catch (e) {
+                  lastErr = String(e);
+                }
+                await new Promise((r) => setTimeout(r, 1000));
+              }
+              console.error(`Timed out waiting for devnet (${lastErr})`);
+              process.exit(1);
+            })();
+          '
+
+      - name: Devnet smoke test (devnet/integration.test.mjs)
+        env:
+          INDEXER_URL: http://localhost:8080/api/v1/
+          CARDANO_INIT_REQUIRE_DEVNET: "1"
+        run: node devnet/integration.test.mjs
+
+      - name: Citax end-to-end suite + live coverage
         working-directory: off-chain
         env:
           INDEXER_URL: http://localhost:8080/api/v1/
           YACI_ADMIN_URL: http://localhost:10000
           CARDANO_INIT_REQUIRE_DEVNET: "1"
-        run: npx vitest run src/contract.integration.test.ts
+        run: npx vitest run --coverage src/contract.integration.test.ts
+
+      - name: Publish E2E coverage summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const p = "off-chain/coverage/coverage-summary.json";
+            if (!fs.existsSync(p)) process.exit(0);
+            const t = JSON.parse(fs.readFileSync(p, "utf8")).total;
+            const out = [
+              "### Off-chain E2E Coverage (Yaci Devnet)",
+              "| Metric | Coverage |",
+              "|---|---|",
+              `| Statements | ${t.statements.pct}% (${t.statements.covered}/${t.statements.total}) |`,
+              `| Branches | ${t.branches.pct}% (${t.branches.covered}/${t.branches.total}) |`,
+              `| Functions | ${t.functions.pct}% (${t.functions.covered}/${t.functions.total}) |`,
+              `| Lines | ${t.lines.pct}% (${t.lines.covered}/${t.lines.total}) |`,
+              "",
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out);
+          '
+
       - name: Devnet log on failure
         if: failure()
         run: tail -n 120 yaci.log
+
+      - name: Stop devnet & clean mutable cluster state before cache save
+        if: always()
+        run: |
+          if [ -f "$HOME/.yaci-cli/yaci-cli.pid" ]; then
+            kill "$(cat "$HOME/.yaci-cli/yaci-cli.pid")" 2>/dev/null || true
+          fi
+          pkill -f "$HOME/.yaci-cli/" 2>/dev/null || true
+          rm -rf "$HOME/.yaci-cli/local-clusters" "$HOME/.yaci-cli/"*.pid "$HOME/.yaci-cli/logs"

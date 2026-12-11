@@ -822,8 +822,7 @@ async fn subscribe_push(
         .map_err(|_| ApiError::internal("state lock poisoned"))?;
 
     // Deduplicate by endpoint so re-subscribing refreshes the vault/key binding cleanly
-    data.push_subscriptions
-        .retain(|s| s.endpoint != endpoint);
+    data.push_subscriptions.retain(|s| s.endpoint != endpoint);
 
     let sub = PushSubscription {
         id: state.next_id("push"),
@@ -1003,7 +1002,9 @@ async fn simulate_agent_spend(
             detail: if passed {
                 format!("Fee de red estimado {est_net_fee} <= tope {max_fee} lovelace")
             } else {
-                format!("Bloqueado on-chain: fee de red {est_net_fee} supera tope {max_fee} lovelace")
+                format!(
+                    "Bloqueado on-chain: fee de red {est_net_fee} supera tope {max_fee} lovelace"
+                )
             },
         });
     }
@@ -1012,7 +1013,9 @@ async fn simulate_agent_spend(
     checks.push(PolicyCheckResult {
         rule: "protocol_fee_guard".into(),
         passed: fee_bps <= 500,
-        detail: format!("Fee de protocolo {fee_bps} bps -> {protocol_fee_lovelace} lovelace con FeeTag"),
+        detail: format!(
+            "Fee de protocolo {fee_bps} bps -> {protocol_fee_lovelace} lovelace con FeeTag"
+        ),
     });
 
     let allowed = checks.iter().all(|c| c.passed);
@@ -1390,8 +1393,13 @@ mod tests {
         assert_eq!(st, StatusCode::CREATED);
         assert_eq!(sub["vault_id"], "vault-citax-1");
 
-        let (st, list) =
-            send_json(&app, Method::GET, "/push/subscriptions?vault_id=vault-citax-1", None).await;
+        let (st, list) = send_json(
+            &app,
+            Method::GET,
+            "/push/subscriptions?vault_id=vault-citax-1",
+            None,
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(list.as_array().unwrap().len(), 1);
 

@@ -32,7 +32,9 @@
     "start": "tsx src/cli.ts",
     "mcp": "tsx src/mcp.ts",
     "pretest": "npm run bundle-blueprint",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "pretest:coverage": "npm run bundle-blueprint",
+    "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",
@@ -41,6 +43,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^2.1.9",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
     "vitest": "^2.0.0"

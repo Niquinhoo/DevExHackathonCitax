@@ -51,23 +51,21 @@ impl AppState {
     pub fn load_or_new(network: String, state_path: PathBuf) -> Self {
         let mut seeded = false;
         let initial = match fs::read_to_string(&state_path) {
-            Ok(raw) if !raw.trim().is_empty() => {
-                match serde_json::from_str::<StoreData>(&raw) {
-                    Ok(parsed) if !parsed.is_empty() => parsed,
-                    Ok(_) => {
-                        seeded = true;
-                        load_demo_seed()
-                    }
-                    Err(err) => {
-                        eprintln!(
-                            "Aviso: no se pudo parsear {}, cargando seed Preprod ({err})",
-                            state_path.display()
-                        );
-                        seeded = true;
-                        load_demo_seed()
-                    }
+            Ok(raw) if !raw.trim().is_empty() => match serde_json::from_str::<StoreData>(&raw) {
+                Ok(parsed) if !parsed.is_empty() => parsed,
+                Ok(_) => {
+                    seeded = true;
+                    load_demo_seed()
                 }
-            }
+                Err(err) => {
+                    eprintln!(
+                        "Aviso: no se pudo parsear {}, cargando seed Preprod ({err})",
+                        state_path.display()
+                    );
+                    seeded = true;
+                    load_demo_seed()
+                }
+            },
             _ => {
                 seeded = true;
                 load_demo_seed()
@@ -124,8 +122,10 @@ pub fn now_ms() -> i64 {
 }
 
 pub fn refresh_proposal_expiry(proposal: &mut Proposal, now: i64) -> bool {
-    if matches!(proposal.status, ProposalStatus::Pending | ProposalStatus::Ready)
-        && now >= proposal.expires_at_ms
+    if matches!(
+        proposal.status,
+        ProposalStatus::Pending | ProposalStatus::Ready
+    ) && now >= proposal.expires_at_ms
     {
         proposal.status = ProposalStatus::Expired;
         proposal.updated_at_ms = now;
@@ -136,9 +136,7 @@ pub fn refresh_proposal_expiry(proposal: &mut Proposal, now: i64) -> bool {
 
 pub fn is_valid_hex(s: &str) -> bool {
     let trimmed = s.trim();
-    !trimmed.is_empty()
-        && trimmed.len() % 2 == 0
-        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    !trimmed.is_empty() && trimmed.len() % 2 == 0 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn write_atomic_json(path: &Path, snapshot: &StoreData) -> Result<(), String> {

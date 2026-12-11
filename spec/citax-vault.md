@@ -266,7 +266,7 @@ Each row is exercised by an attack test (`fail_*`) next to a passing baseline th
 
 #### Known limitations (not exploitable by third parties)
 
-L1 and L2 are **fixed** (Approve requires the exact locked value; amount checks moved into Approve) and pinned by `fail_approve_overfunded_*`, `fail_approve_escrow_holding_extra_token` and `pass_refund_*` tests. This changed the `milestone_escrow` script hash: the Preprod escrow must be redeployed. L3 and L4 remain documented and pinned by `known_limitation_*` tests.
+L1 and L2 are **fixed** (Approve requires the exact locked value; amount checks moved into Approve) and pinned by `fail_approve_overfunded_*`, `fail_approve_escrow_holding_extra_token` and `pass_refund_*` tests. The hardened `milestone_escrow` build was redeployed and verified live on Preprod (`4995766ffcece2539acbcbf4bf5f93680ea01c0fabd72fca69080dec`, Approve tx `66b39efb…`, Refund-while-paused tx `34175008…`). L3 and L4 remain documented and pinned by `known_limitation_*` tests.
 
 | # | Limitation | Who can trigger it | Proposed fix (post-hackathon) |
 |---|---|---|---|
@@ -274,6 +274,67 @@ L1 and L2 are **fixed** (Approve requires the exact locked value; amount checks 
 | L2 (fixed) | **Under-funded or zero-amount escrow is stuck.** The `amount > 0` and `locked >= amount` checks run before the redeemer, so such a UTxO can be neither approved nor refunded. A UTxO without a datum is also unspendable. | Only the creator, by locking a malformed datum. Off-chain validates the amount before locking. | Move both checks into the `Approve` branch so `Refund` only needs payer authorization and the deadline. |
 | L3 | **Refund destination is unconstrained**, and script authorizers (`payer` / `arbiter` as `Script`) are satisfied by the mere presence of their withdraw-0. | The payer itself (refunding its own funds), or whoever can make the payer's script withdraw succeed. | Script payers must use an authorizing script that checks the refund destination; optionally require Refund outputs to the payer's address. |
 | L4 | **Informational:** in `protocol_fee_guard`, a vault payment to `fee_collector` itself that carries the `FeeTag` also counts as the fee (the treasury receives `payout`, not `payout + fee`). | Only the vault signers, and only when paying the protocol treasury. | Not needed: the guard has no on-chain notion of the intended payment amount. |
+
+---
+
+### 6.1 Spec ↔ Test Traceability Matrix (`C1–C20` Accepted / `R1–R25` Rejected)
+
+Every protocol guarantee is traced below to automated tests across **93 Aiken tests (1,083 checks)** and **28 off-chain Vitest tests**. Companion red-team analysis: [`spec/threat-model.md`](./threat-model.md) (`V1–V14`).
+
+#### Required Accepted Paths (`C1–C20` — Must Pass)
+
+| ID | Specification Requirement | Automated Test (`file:test_name`) |
+|---|---|---|
+| **C1** | Vault spend with percentage fee (`> min_fee_lovelace`) & inline `FeeTag` | `protocol_fee_guard.ak:pass_spend_with_exact_percentage_fee` |
+| **C2** | Vault spend with small outflow enforces `min_fee_lovelace` floor (`1.5 ADA`) | `protocol_fee_guard.ak:pass_spend_with_min_fee_floor` |
+| **C3** | Vault spend when `fee_bps == 0` requires no fee output | `protocol_fee_guard.ak:pass_spend_zero_fee_bps` |
+| **C4** | Deposit-only / non-outflow vault tx requires no fee output | `protocol_fee_guard.ak:pass_deposit_only_needs_no_fee` |
+| **C5** | Two vaults spending in 1 tx succeed when each pays its own tagged `FeeTag` | `protocol_fee_guard.ak:pass_two_wallets_each_pay_own_tagged_fee` |
+| **C6** | CIP-69 `publish`: register `protocol_fee_guard` during Smart Wallet `Mint` | `protocol_fee_guard.ak:pass_publish_register_on_mint` |
+| **C7** | CIP-69 `publish`: unregister `protocol_fee_guard` during Smart Wallet `Close` | `protocol_fee_guard.ak:pass_publish_unregister_on_close` |
+| **C8** | Property: `protocol_fee_guard` accepts exact fee for random outflows & `fee_bps` | `protocol_fee_guard.ak:prop_guard_accepts_exact_fee_for_any_outflow_and_bps` |
+| **C9** | `milestone_escrow.Approve` authorized by `payer` key | `milestone_escrow.ak:pass_approve_by_payer` |
+| **C10** | `milestone_escrow.Approve` authorized by `arbiter` key | `milestone_escrow.ak:pass_approve_by_arbiter` |
+| **C11** | `milestone_escrow.Approve` & `Refund` authorized by `Script` credential (`withdraw-0`) | `milestone_escrow.ak:pass_approve_by_script_credential_withdraw_zero`, `pass_refund_script_payer_with_withdraw_zero` |
+| **C12** | `milestone_escrow.Approve` when `payee == fee_collector` with full `net + fee` | `milestone_escrow.ak:pass_approve_payee_equals_collector_full_amount` |
+| **C13** | Two escrows approved in 1 tx succeed with distinct `EscrowPayoutTag` outputs | `milestone_escrow.ak:pass_approve_two_escrows_each_with_own_tagged_outputs` |
+| **C14** | `milestone_escrow.Approve` when `fee_bps == 0` requires no fee output; allowed after deadline | `milestone_escrow.ak:pass_approve_zero_fee_bps_needs_no_fee_output`, `pass_approve_after_deadline_is_allowed` |
+| **C15** | Escape Hatch: `milestone_escrow.Refund` succeeds after `deadline` even when `pause_protocol == True` | `milestone_escrow.ak:pass_refund_after_deadline_even_when_paused` |
+| **C16** | `milestone_escrow.Refund` handles exact inclusive & exclusive boundary timestamps | `milestone_escrow.ak:pass_refund_at_exact_deadline_inclusive`, `pass_refund_exclusive_lower_bound_one_ms_before_deadline`, `prop_escrow_refund_accepts_any_lower_bound_at_or_after_deadline` |
+| **C17** | `milestone_escrow.Refund` never traps overfunded, underfunded, or zero-amount UTxOs | `milestone_escrow.ak:pass_refund_overfunded_escrow`, `pass_refund_underfunded_escrow`, `pass_refund_zero_amount_escrow` |
+| **C18** | Property: `compute_fee` respects floor, bps, monotonicity, and zero/negative safety | `protocol_settings.ak:fuzz_compute_fee_respects_floor_and_bps`, `fuzz_compute_fee_monotonic_in_amount`, `fuzz_compute_fee_zero_or_negative_amount` |
+| **C19** | Off-chain SDK compiles 10-employee atomic batch payroll & L1-safe `< 16 KB` AI Agent profile | `off-chain/src/vault.test.ts` (`compiles a 10-employee batch...`, `builds the L1-safe inline AI Agent profile...`) |
+| **C20** | Off-chain SDK round-trips `ProtocolSettings`, `EscrowDatum`, `VestingDatum` & MCP agent tools | `off-chain/src/protocol-settings.test.ts`, `escrow.test.ts`, `payroll.test.ts`, `mcp.test.ts`, `contract.integration.test.ts` |
+
+#### Required Rejected / Attack Paths (`R1–R25` — Must Fail)
+
+| ID | Attack / Invariant Violation | Threat | Automated Test (`file:test_name`) |
+|---|---|---|---|
+| **R1** | Vault spend while `ProtocolSettings.pause_protocol == True` | V10 | `protocol_fee_guard.ak:fail_spend_when_paused` |
+| **R2** | Vault spend missing fee output or underpaying fee by >= 1 lovelace | V6 | `protocol_fee_guard.ak:fail_spend_missing_fee_output`, `fail_spend_underpaid_fee`, `prop_guard_rejects_any_fee_shortfall` |
+| **R3** | Vault fee sent to attacker address or hijacked stake credential | V6 | `protocol_fee_guard.ak:fail_spend_fee_paid_to_attacker_address`, `fail_spend_fee_to_collector_key_with_attacker_stake_credential` |
+| **R4** | Vault fee untagged, tagged with `DatumHash` (not inline), or split across 2 outputs | V6 | `protocol_fee_guard.ak:fail_spend_fee_output_without_tag`, `fail_spend_fee_tag_as_datum_hash_not_inline`, `fail_spend_fee_split_across_two_tagged_outputs` |
+| **R5** | Vault double satisfaction: wrong `FeeTag` or 2 vaults sharing 1 fee output | V2 | `protocol_fee_guard.ak:fail_spend_double_satisfaction_wrong_tag`, `fail_spend_fee_tag_for_other_wallet_credential`, `fail_two_wallets_share_one_fee_output_double_satisfaction` |
+| **R6** | Vault spend with forged `ProtocolSettings` (wrong policy, wrong token name, listed first, or spent input) | V5 | `protocol_fee_guard.ak:fail_spend_fake_settings_nft`, `fail_spend_forged_settings_zero_fee_wrong_policy`, `fail_spend_forged_settings_right_policy_wrong_token_name`, `fail_spend_forged_settings_listed_first_cannot_override_real`, `fail_spend_settings_as_spent_input_not_reference` |
+| **R7** | Vault spend with confiscatory `fee_bps > 500` or negative fee settings | V10 | `protocol_fee_guard.ak:fail_spend_excessive_fee_bps_cap`, `fail_spend_negative_fee_bps_settings`, `fail_spend_negative_min_fee_settings` |
+| **R8** | CIP-69 `publish`: unregister `protocol_fee_guard` during `Spend` or delegate credential | V9 | `protocol_fee_guard.ak:fail_publish_unregister_during_spend`, `fail_publish_delegate_rejected` |
+| **R9** | Vault spend stripping `protocol_fee_guard` or tampering its state in continuation | V9 | `protocol_fee_guard.ak:fail_spend_guard_removed_from_continuation_spenders`, `fail_spend_guard_state_tampered_in_continuation` |
+| **R10** | `milestone_escrow.Approve` by unauthorized stranger | V11 | `milestone_escrow.ak:fail_approve_by_stranger` |
+| **R11** | `milestone_escrow.Approve` while `pause_protocol == True` | V10 | `milestone_escrow.ak:fail_approve_when_paused` |
+| **R12** | `milestone_escrow.Approve` without Settings ref input or with forged Settings (zero fee / unpaused) | V5 | `milestone_escrow.ak:fail_approve_without_settings_reference_input`, `fail_approve_forged_settings_zero_fee`, `fail_approve_forged_unpaused_settings_cannot_override_real_pause` |
+| **R13** | `milestone_escrow.Approve` with `fee_bps > 500` | V10 | `milestone_escrow.ak:fail_approve_excessive_fee_bps_cap` |
+| **R14** | Escrow double satisfaction: wrong `OutputReference`, 2 escrows sharing 1 payout, or untagged big output | V1 | `milestone_escrow.ak:fail_approve_double_satisfaction_wrong_ref`, `fail_approve_two_escrows_one_payout_double_satisfaction`, `fail_approve_two_escrows_untagged_big_output_double_satisfaction` |
+| **R15** | Escrow self-double-satisfaction (`payee == fee_collector`) single or multi-escrow | V4 | `milestone_escrow.ak:fail_approve_self_double_satisfaction_payee_equals_collector`, `fail_approve_payee_equals_collector_two_escrows_share_outputs` |
+| **R16** | Escrow payout redirected to attacker address or hijacked stake credential | V6 | `milestone_escrow.ak:fail_approve_payout_redirected_to_attacker_address`, `fail_approve_payout_to_payee_key_with_attacker_stake_credential` |
+| **R17** | Escrow payout untagged, `DatumHash`, split across 2 outputs, or underpaid by >= 1 lovelace | V6 | `milestone_escrow.ak:fail_approve_payout_without_tag`, `fail_approve_payout_tag_as_datum_hash_not_inline`, `fail_approve_payout_split_across_two_tagged_outputs`, `fail_approve_underpaid_payout_by_one_lovelace`, `prop_escrow_rejects_any_payout_shortfall` |
+| **R18** | Escrow missing fee output, underpaid fee, or fee sent to attacker | V6 | `milestone_escrow.ak:fail_approve_missing_fee_output`, `fail_approve_underpaid_fee`, `fail_approve_fee_paid_to_attacker_address` |
+| **R19** | Escrow spend without datum, zero/negative `amount`, or fee underflow (`amount <= min_fee`) | V7 | `milestone_escrow.ak:fail_spend_without_datum`, `fail_approve_zero_amount_datum`, `fail_approve_negative_amount_datum`, `fail_approve_amount_not_above_min_fee_underflow` |
+| **R20** | Escrow `Approve` on underfunded UTxO, overfunded surplus UTxO, or extra native token | V7 | `milestone_escrow.ak:fail_approve_insufficient_locked_utxo`, `fail_approve_overfunded_escrow_surplus_to_approver`, `fail_approve_escrow_holding_extra_token` |
+| **R21** | Escrow `Refund` by unauthorized actor (`arbiter`, `payee`, no signature, or wrong script withdrawal) | V11 | `milestone_escrow.ak:fail_refund_by_arbiter`, `fail_refund_by_payee`, `fail_refund_without_any_signature`, `fail_refund_script_payer_without_withdraw_zero`, `fail_refund_script_payer_with_other_script_withdrawal` |
+| **R22** | Escrow early `Refund` using `upper_bound` or `NegativeInfinity` lower bound | V8 | `milestone_escrow.ak:fail_refund_before_deadline_using_upper_bound`, `fail_refund_unbounded_before` |
+| **R23** | Escrow early `Refund` off-by-1ms (`Inclusive` at `deadline - 1`, `Exclusive` at `deadline - 2`, fuzz) | V8 | `milestone_escrow.ak:fail_refund_inclusive_lower_bound_one_ms_before_deadline`, `fail_refund_exclusive_lower_bound_two_ms_before_deadline`, `prop_escrow_refund_rejects_any_lower_bound_before_deadline`, `protocol_settings.ak:fuzz_is_after_or_at_strictly_checks_lower_bound` |
+| **R24** | Off-chain rejects unsafe AI Agent Card configs, invalid `ProtocolSettings` bounds & bad vesting schedules | V12/V14 | `off-chain/src/vault.test.ts`, `protocol-settings.test.ts`, `payroll.test.ts` |
+| **R25** | Off-chain rejects empty / >25 / non-positive batch payrolls & unauthorized MCP agent overspends | V14 | `off-chain/src/vault.test.ts`, `off-chain/src/mcp.test.ts` |
 
 ---
 

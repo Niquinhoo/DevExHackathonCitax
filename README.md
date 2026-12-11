@@ -1,6 +1,10 @@
 # Citax Vault
 
+[![CI](https://github.com/Niquinhoo/DevExHackathonCitax/actions/workflows/ci.yml/badge.svg)](https://github.com/Niquinhoo/DevExHackathonCitax/actions/workflows/ci.yml)
+
 **Programmable Multisig Treasury, AI Agent Budget Cards, Atomic Batch Payroll & Milestone Escrow on Cardano.**
+
+[`Protocol Spec`](spec/citax-vault.md) · [`Security & Threat Model`](SECURITY.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
 
 Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 2026) — *"Build DeFi on Cardano"*.
 
@@ -8,7 +12,7 @@ Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 20
 
 ## What Citax Vault Solves
 
-In the AlphaGrowth Cardano PRIME audit, Cardano scored **43.8/100** in *Multisig & Treasury* and **50.0/100** in *Wallets / Smart Accounts*. Funded Project Catalyst teams (~2,221 proposals, 200M+ ADA awarded through Fund 14), DAOs, and startups still manage funds in single-key wallets or trade raw CBOR files over chat.
+In the AlphaGrowth Cardano PRIME audit, Cardano scored **43.8/100** in *Multisig & Treasury* (§2.15, p.20) and **50.0/100** in *Wallets / Smart Accounts* (§2.20, p.21 — explicitly calling out policy-bounded agentic wallets). Funded Project Catalyst teams (~2,221 proposals, 200M+ ADA awarded through Fund 14), DAOs, and startups still manage funds in single-key wallets or trade raw CBOR files over chat.
 
 Citax Vault brings **Safe + Sablier** natively to Cardano's eUTxO model:
 
@@ -102,7 +106,16 @@ just frontend   # Runs React/Vite PWA against preprod on :5173 (copy front-react
 - **CIP-69 `publish` Guard:** Blocks unregistering `protocol_fee_guard` during a `Spend` tx.
 - **Pause-Immune Escape Hatch:** `milestone_escrow.Refund` remains open after `deadline` even when `pause_protocol == True`.
 
-Full specification: [`spec/citax-vault.md`](spec/citax-vault.md) · Business pitch & deck: [`pitch/Pitch.md`](pitch/Pitch.md) / [`pitch/Pitch.pdf`](pitch/Pitch.pdf) · DevEx friction log: [`FEEDBACK.md`](FEEDBACK.md).
+### Guarantees vs. Non-Guarantees
+
+| Enforced On-Chain (Guarantees) | Explicit Trust Boundaries (Non-Guarantees) |
+|---|---|
+| No vault spend or escrow approval without exact tagged fee & verified `ProtocolSettings` NFT (`fee_bps <= 500`). | `ContractsLibrary v0.2.0` is an unaudited pre-release preview — **Preprod / hackathon only** until audited. |
+| AI Agent Cards cannot exceed `spendingLimit`, pay outside `allowList`, or strip `protocol_fee_guard`. | Compromising a vault's own `UpdatePermissions` admin threshold compromises that vault's rules. |
+| `milestone_escrow.Refund` always recovers locked funds after `deadline`, even if protocol is paused or UTxO is malformed. | `api-rust` is a convenience CBOR coordinator (holds zero keys); co-signers must verify outputs in CIP-30 before signing. |
+| All 3 vault presets fit within Cardano L1's `16 KB` tx limit (`MAX_INLINE_EXTRA_RULES = 2`). | Full 5+ simultaneous guardrail stacks require CIP-33 reference scripts (planned for v1.1). |
+
+Full threat model & test-to-attack matrix: [`SECURITY.md`](SECURITY.md) · Protocol spec: [`spec/citax-vault.md`](spec/citax-vault.md) · Business pitch: [`pitch/Pitch.md`](pitch/Pitch.md) / [`pitch/Pitch.pdf`](pitch/Pitch.pdf) · DevEx friction log: [`FEEDBACK.md`](FEEDBACK.md).
 
 ---
 

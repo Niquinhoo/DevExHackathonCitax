@@ -26,6 +26,14 @@ export default {
       return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, POST" } });
     }
 
+    // A bare key instead of the full endpoint would make fetch() throw (Cloudflare 1101).
+    if (!URL.canParse(env.DEMETER_URL)) {
+      return Response.json(
+        { error: "DEMETER_URL must be the full Demeter endpoint URL (https://<key>.cardano-preprod.blockfrost-m1.dmtr.host/api/v0)" },
+        { status: 500 },
+      );
+    }
+
     const upstream = `${env.DEMETER_URL.replace(/\/+$/, "")}${url.pathname.slice(PREFIX.length)}${url.search}`;
     const headers = new Headers();
     for (const name of ["content-type", "accept"]) {

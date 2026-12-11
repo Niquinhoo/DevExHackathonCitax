@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { hasBundledBlueprint } from "./blueprint.js";
 import { buildApproveEscrowTx, buildLockEscrowTx, buildRefundEscrowTx, findEscrows } from "./escrow.js";
-import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import { resolveNetwork, waitForTx, waitUntil, withInlineDatumsOnly } from "./node.js";
 import { buildClaimPayrollTx, findPayrolls, lovelaceOf } from "./payroll.js";
 import {
   chainTime,
@@ -55,7 +55,7 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
   it(
     "runs the full treasury → payroll → escrow flow",
     async () => {
-      const provider = new YaciProvider(indexerUrl, adminUrl);
+      const provider = withInlineDatumsOnly(new YaciProvider(indexerUrl, adminUrl));
       const network = await resolveNetwork(
         { network: "preview", networkId: 0, provider: { kind: "yaci", url: indexerUrl, adminUrl }, mnemonic: [] },
         provider,

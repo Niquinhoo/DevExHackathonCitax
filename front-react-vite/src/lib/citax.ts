@@ -21,12 +21,17 @@ import {
   buildFundPayrollFromVaultTx,
   buildRefundEscrowTx,
   buildVaultSpendTx,
+  chainTime,
   createVault,
   createVaultSettings,
+  decodeProtocolSettings,
   depositToVault,
+  fetchVault,
+  findSettingsUtxo,
   hasBundledBlueprint,
   networkIdOf,
   paymentKeyHash,
+  ProtocolSettings,
   settingsRefFor,
   vaultScripts,
   type CitaxInput,
@@ -212,7 +217,9 @@ export async function waitForTx(ctx: LiveContext, txHash: string, timeoutMs = 18
 /** The UTxO at `txHash#index`, e.g. a payroll stream or an escrow. */
 export async function fetchOutput(ctx: LiveContext, txHash: string, index: number): Promise<UTxO> {
   const [utxo] = await ctx.provider.fetchUTxOs(txHash, index);
-  if (!utxo) throw new Error(`No hay UTxO en ${txHash.slice(0, 12)}…#${index} (¿ya se gastó?)`);
+  if (!utxo) {
+    throw new Error(`No hay UTxO en ${txHash.slice(0, 12)}…#${index}: la transacción todavía no se envió/confirmó o ya se gastó.`);
+  }
   return utxo;
 }
 
@@ -233,6 +240,11 @@ export function isRealTx(cbor: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Payment key hashes a transaction requires (its `required_signers`). */
+export function requiredSigners(cbor: string): string[] {
+  return deserializeTx(cbor).body().requiredSigners()?.toCore() ?? [];
 }
 
 export function errorMessage(err: unknown): string {
@@ -266,7 +278,11 @@ export async function liveCreateVault(
   onStep: (msg: string) => void,
 ): Promise<{ deployment: VaultDeployment; address: string; walletPolicy: string; settingsPolicy: string; txHash: string }> {
   const bad = cfg.members.find((m) => !KEY_HASH.test(m));
-  if (bad !== undefined) throw new Error(`"${bad.slice(0, 12)}…" no es un key hash de pago (56 hex)`);
+  if (bad !== undefined) {
+    throw new Error(
+      bad ? `"${bad.slice(0, 12)}…" no es un key hash de pago (56 hex)` : "Completá el key hash o la dirección de cada firmante.",
+    );
+  }
   const ctx = liveContext(session);
 
   onStep("1/2 · Firmá la configuración de firmantes en tu wallet…");
@@ -300,6 +316,20 @@ export async function liveDeposit(session: ConnectedWalletSession, dep: VaultDep
 /** A vault spend signed by the proposer, ready for the other members. */
 export type LiveProposal = { txCbor: string; txHash: string; fee: bigint; complete: boolean };
 
+/**
+ * Builder input for a vault spend. The proposer pays the tx fee, so its change
+ * output is a payout too: `full_recipient_allow_list` rejects it unless listed.
+ */
+function spendContext(session: ConnectedWalletSession, dep: VaultDeployment) {
+  const allow = dep.rules.allowList;
+  if (allow && !allow.includes(session.changeAddress)) {
+    throw new Error(
+      "La allowlist de esta bóveda no incluye la dirección de tu wallet: el cambio de la transacción saldría a una dirección no autorizada y full_recipient_allow_list la rechazaría. Proponé desde una wallet que esté en la allowlist.",
+    );
+  }
+  return { ...liveContext(session), deployment: dep };
+}
+
 async function proposalFrom(result: Promise<{ built: BuiltTx; fee: bigint }>): Promise<LiveProposal> {
   const { built, fee } = await result;
   const txCbor = await partialSign(built);
@@ -311,7 +341,7 @@ export function liveSpend(
   dep: VaultDeployment,
   payout: { address: string; lovelace: bigint },
 ): Promise<LiveProposal> {
-  const ctx = { ...liveContext(session), deployment: dep };
+  const ctx = spendContext(session, dep);
   return proposalFrom(buildVaultSpendTx(ctx, payout, { signers: spendSigners(dep, session.paymentKeyHash) }));
 }
 
@@ -321,7 +351,7 @@ export function liveFundPayroll(
   dep: VaultDeployment,
   t: { beneficiaryAddress: string; lovelace: bigint; startTime: number; endTime: number; recoveryTime: number },
 ): Promise<LiveProposal> {
-  const ctx = { ...liveContext(session), deployment: dep };
+  const ctx = spendContext(session, dep);
   return proposalFrom(
     buildFundPayrollFromVaultTx(
       ctx,
@@ -352,7 +382,7 @@ export function liveBatchFundPayroll(
     recoveryTime: number;
   }>,
 ): Promise<LiveProposal> {
-  const ctx = { ...liveContext(session), deployment: dep };
+  const ctx = spendContext(session, dep);
   return proposalFrom(
     buildBatchFundPayrollFromVaultTx(
       ctx,
@@ -374,7 +404,7 @@ export function liveFundEscrow(
   dep: VaultDeployment,
   t: { payeeAddress: string; arbiterKeyHash: string; lovelace: bigint; deadline: number; milestoneHash: string },
 ): Promise<LiveProposal> {
-  const ctx = { ...liveContext(session), deployment: dep };
+  const ctx = spendContext(session, dep);
   return proposalFrom(
     buildFundEscrowFromVaultTx(
       ctx,
@@ -409,6 +439,75 @@ export async function liveSettleEscrow(
         })
       : await buildRefundEscrowTx(ctx, utxo);
   return signAndSubmit(built);
+}
+
+// ---------------------------------------------------------------- Emergency pause
+
+/** The key allowed to pause the protocol (the ProtocolSettings admin), if configured. */
+export function protocolAdminKeyHash(): string | null {
+  return protocolDeployment?.authKeyHash ?? null;
+}
+
+/** The on-chain `paused` flag of ProtocolSettings. */
+export async function readProtocolPaused(): Promise<boolean> {
+  if (!protocolDeployment) throw new Error("Falta VITE_CITAX_PROTOCOL (el ProtocolSettings desplegado) en .env.");
+  const networkId = networkIdOf(config.network);
+  const utxo = await findSettingsUtxo(getChainProvider(), settingsRefFor(protocolDeployment, networkId));
+  if (!utxo?.output.plutusData) throw new Error("No se encontró el UTxO de ProtocolSettings on-chain.");
+  const { state } = decodeProtocolSettings(utxo.output.plutusData, networkId);
+  return state.current.paused;
+}
+
+/**
+ * Pause or resume every vault spend (Settings `paused`). Settings changes take
+ * two transactions: propose, then apply once the proposal window closed (~3 min).
+ */
+export async function liveSetProtocolPaused(
+  session: ConnectedWalletSession,
+  paused: boolean,
+  onStep: (msg: string) => void,
+): Promise<string> {
+  if (!protocolDeployment) throw new Error("Falta VITE_CITAX_PROTOCOL (el ProtocolSettings desplegado) en .env.");
+  if (session.paymentKeyHash !== protocolDeployment.authKeyHash) {
+    throw new Error(`Solo el admin de ProtocolSettings (${protocolDeployment.authKeyHash.slice(0, 10)}…) puede pausar o reanudar.`);
+  }
+  const ctx = liveContext(session);
+  const settings = new ProtocolSettings({ ...ctx, deployment: protocolDeployment });
+  const state = await settings.read();
+  // A matching proposal already on chain (e.g. the tab was closed while waiting): only apply it.
+  let applyAfter = state.pending?.value.paused === paused ? state.pending.applyAfter : null;
+  if (applyAfter === null) {
+    if (state.current.paused === paused) {
+      throw new Error(paused ? "El protocolo ya está pausado." : "El protocolo ya está activo.");
+    }
+    onStep("1/2 · Firmá la propuesta de cambio en tu wallet…");
+    const proposal = await settings.propose({ paused });
+    const proposeTx = await signAndSubmit(proposal.built);
+    onStep("1/2 · Esperando que la propuesta entre en un bloque…");
+    await waitForTx(ctx, proposeTx);
+    applyAfter = proposal.applyAfter;
+  }
+  onStep("Esperando que cierre la ventana de la propuesta (~3 min)…");
+  while ((await chainTime(ctx.provider)) < applyAfter) await new Promise((r) => setTimeout(r, 10_000));
+  onStep("2/2 · Firmá la aplicación del cambio…");
+  return signAndSubmit(await settings.apply());
+}
+
+/**
+ * The vault's stateful rule counters from its datum: lovelace already spent in
+ * the current `periodLimit` bucket and the end of the last spend's validity.
+ */
+export async function readVaultSpendState(
+  dep: VaultDeployment,
+): Promise<{ spentInPeriodLovelace: number; lastSpendUntilMs: number | null }> {
+  const { state } = await fetchVault({ provider: getChainProvider(), network: config.network }, dep);
+  const interval = dep.rules.periodLimit?.interval;
+  // Same bucket key as advanceSpenderStates: the end of the current period.
+  const periodEnd = interval ? (Math.floor(Date.now() / interval) + 1) * interval : 0;
+  return {
+    spentInPeriodLovelace: state.period && state.period.period === periodEnd ? state.period.accSpend : 0,
+    lastSpendUntilMs: state.window?.lastUpper || null,
+  };
 }
 
 /** One line for a sheet: whether its action builds a real transaction, and why not. */

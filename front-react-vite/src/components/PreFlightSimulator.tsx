@@ -1,7 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CreateProposalPayload, ProposalKind, Vault } from "../lib/api";
 import { formatAdaCompact, simulatePreFlight } from "../lib/citaxProtocol";
-import { errorMessage, getVaultDeployment, liveBlocker, liveMode, liveSpend } from "../lib/citax";
+import {
+  errorMessage,
+  getVaultDeployment,
+  liveBlocker,
+  liveMode,
+  liveSpend,
+  readVaultSpendState,
+} from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import { IconCheck, IconChevronDown, IconSend, IconX } from "./Icons";
 
@@ -9,6 +16,8 @@ interface PreFlightSimulatorProps {
   vault: Vault;
   vaultBalanceAda: number;
   walletSession: ConnectedWalletSession | null;
+  /** On-chain ProtocolSettings `paused` flag. */
+  protocolPaused: boolean;
   onCreateProposal: (vaultId: string, payload: CreateProposalPayload) => Promise<void>;
   onClose: () => void;
 }
@@ -17,9 +26,11 @@ export function PreFlightSimulator({
   vault,
   vaultBalanceAda,
   walletSession,
+  protocolPaused: pausedOnChain,
   onCreateProposal,
   onClose,
 }: PreFlightSimulatorProps) {
+  const mode = liveMode(walletSession, vault.id);
   const [kind, setKind] = useState<ProposalKind>("spend");
   const [amountAda, setAmountAda] = useState<number>(
     vault.kind === "smart_account" ? 100 : 1200
@@ -28,11 +39,12 @@ export function PreFlightSimulator({
     vault.rules.allow_list?.[0] ?? "addr_test1qzdemetercloudbilling998877665544332211"
   );
   const [description, setDescription] = useState("Pago a proveedor");
+  // Live vaults start from 0 and load their real counters below; demo keeps sample values.
   const [spentPeriodAda, setSpentPeriodAda] = useState<number>(
-    vault.kind === "smart_account" ? 220 : 4500
+    mode.live ? 0 : vault.kind === "smart_account" ? 220 : 4500
   );
   const [minutesSinceLast, setMinutesSinceLast] = useState<number>(75);
-  const [protocolPaused, setProtocolPaused] = useState<boolean>(false);
+  const [protocolPaused, setProtocolPaused] = useState<boolean>(pausedOnChain);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -51,20 +63,42 @@ export function PreFlightSimulator({
   );
 
   const firstFailure = report.checks.find((c) => !c.passed);
-  const mode = liveMode(walletSession, vault.id);
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    const deployment = mode.live ? getVaultDeployment(vault.id) : null;
+    if (!deployment) return;
+    let active = true;
+    readVaultSpendState(deployment)
+      .then(({ spentInPeriodLovelace, lastSpendUntilMs }) => {
+        if (!active) return;
+        setSpentPeriodAda(spentInPeriodLovelace / 1_000_000);
+        if (lastSpendUntilMs) setMinutesSinceLast(Math.max(0, Math.floor((Date.now() - lastSpendUntilMs) / 60_000)));
+      })
+      .catch((err: unknown) => {
+        if (active) setError(`No se pudo leer el estado on-chain de la bóveda: ${errorMessage(err)}`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode.live, vault.id]);
+
+  // `force` skips the Pre-Flight verdict (live attack demo): the off-chain builder and the
+  // on-chain withdraw-0 rules must then reject the spend themselves.
+  async function submit(force: boolean) {
     setError("");
-    if (!report.allPassed) return;
+    if (!report.allPassed && !force) return;
 
     setSubmitting(true);
     try {
       const signer = walletSession?.paymentKeyHash ?? vault.members[0]?.key_hash;
       const deployment = getVaultDeployment(vault.id);
+      const canGoLive = walletSession && deployment && !liveBlocker(walletSession);
+      if (canGoLive && kind !== "spend") {
+        throw new Error("En modo real, la nómina y el escrow se crean desde la pestaña Pagos (bloquean fondos en su contrato).");
+      }
       // Live: a real vault spend from the off-chain builder, signed by the proposer.
       const live =
-        walletSession && deployment && !liveBlocker(walletSession) && kind === "spend"
+        canGoLive
           ? await liveSpend(walletSession, deployment, {
               address: recipient.trim(),
               lovelace: BigInt(report.amountLovelace),
@@ -87,6 +121,11 @@ export function PreFlightSimulator({
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void submit(false);
   }
 
   return (
@@ -248,6 +287,17 @@ export function PreFlightSimulator({
 
         <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
         {error && <div className="note-box danger">{error}</div>}
+
+        {mode.live && !report.allPassed && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={submitting}
+            onClick={() => void submit(true)}
+          >
+            Intentar igual (demo de ataque: lo rechaza la cadena)
+          </button>
+        )}
 
         <div className="row-between">
           <div className="stack-xs" style={{ gap: 1 }}>

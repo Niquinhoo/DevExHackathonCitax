@@ -563,8 +563,13 @@ export function PayrollEscrow({
                         onClick={async () => {
                           setBusyId(s.id);
                           try {
-                            const hash = liveSession
-                              ? await liveClaimPayroll(liveSession, s.tx_hash, s.output_index)
+                            // Claiming needs no vault deployment: the employee may be in another browser.
+                            const claimer = walletSession && !liveBlocker(walletSession) ? walletSession : null;
+                            if (claimer && claimer.paymentKeyHash !== s.beneficiary_key_hash.toLowerCase()) {
+                              throw new Error(`Conectá la wallet de ${s.beneficiary_alias} (beneficiario) para retirar.`);
+                            }
+                            const hash = claimer
+                              ? await liveClaimPayroll(claimer, s.tx_hash, s.output_index)
                               : null;
                             await onClaimStream(s.id);
                             setNotice({

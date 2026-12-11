@@ -52,8 +52,8 @@
     1. `protocol_fee_guard` (`withdraw` + CIP-69 `publish`) — enforces global pause and `0.50%` protocol fee (`1.5 ADA` min-UTxO floor, hard `5%` on-chain cap).
     2. `milestone_escrow` (`spend`) — pluggable `Credential` (`payer` / `arbiter`), deadline enforcement, and **pause-immune `Refund` escape hatch**.
 - **Security & Testing:**
-  - **22 Aiken unit & adversarial tests** (double satisfaction with `FeeTag` / `EscrowPayoutTag`, fake Settings NFT, unauthorized rule deregistration during `Spend`, wrong validity bound, excessive fee cap).
-  - **21 off-chain Vitest tests + full Yaci DevKit E2E test** + **7 Rust API tests** (50 automated tests total) + GitHub Actions CI + **11 live confirmed transactions on Cardano Preprod**.
+  - **93 Aiken unit, adversarial & property tests** (double satisfaction with `FeeTag` / `EscrowPayoutTag`, fake Settings NFT, unauthorized rule deregistration during `Spend`, wrong validity bound, excessive fee cap).
+  - **24 off-chain Vitest tests + full Yaci DevKit E2E test** + **7 Rust API tests** (124 automated tests total) + GitHub Actions CI + **11 live confirmed transactions on Cardano Preprod**.
 
 ---
 

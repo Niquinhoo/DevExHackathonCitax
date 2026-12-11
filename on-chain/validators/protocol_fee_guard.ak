@@ -1,23 +1,30 @@
 use aiken/collection/list
-use cardano/address.{Credential, Script}
+use aiken/fuzz
+use cardano/address.{
+  Address, Credential, Script, from_verification_key, with_delegation_key,
+}
 use cardano/assets.{AssetName, PolicyId, add, from_lovelace, lovelace_of}
 use cardano/certificate.{
   Certificate, DelegateBlockProduction, DelegateCredential, RegisterCredential,
   UnregisterCredential,
 }
-use cardano/transaction.{InlineDatum, Input, Output, Transaction, placeholder}
+use cardano/transaction.{
+  Datum, DatumHash, InlineDatum, Input, NoDatum, Output, Transaction,
+  placeholder,
+}
 use contracts_library/smart_wallet/checks.{sum_at_credential}
 use contracts_library/smart_wallet/withdrawal.{
   Spender, reference_publish, reference_withdraw, stateless_data_valid,
 }
 use helpers.{
-  default_protocol_settings, mock_output_reference, mock_plain_output,
-  mock_tagged_output, mock_wallet_input, mock_wallet_output,
+  default_protocol_settings, mock_named_wallet_output, mock_output_reference,
+  mock_plain_output, mock_tagged_output, mock_wallet_input, mock_wallet_output,
   test_fee_collector_addr, test_guard_hash, test_payee_addr,
-  test_settings_policy, test_settings_token_name, test_wallet_cred,
-  test_wallet_hash, test_wallet_token_name, with_protocol_settings,
+  test_settings_policy, test_settings_token_name, test_stranger_vkh,
+  test_wallet_cred, test_wallet_hash, test_wallet_token_name,
+  with_protocol_settings, with_settings_under,
 }
-use protocol_settings
+use protocol_settings.{ProtocolSettings}
 
 /// Anti-double-satisfaction datum tag required on the protocol fee output.
 /// Binds the fee payment uniquely to `(wallet, wallet_token_name)` so two
@@ -304,4 +311,306 @@ test fail_publish_delegate_rejected() fail {
       delegate: DelegateBlockProduction(test_wallet_hash),
     }
   run_publish(cert, tx)
+}
+
+// ------------------------- ATTACK TESTS (security hardening) -------------------
+// Each attack mutates ONE thing of `valid_spend_tx()`, which itself passes
+// (`pass_valid_spend_baseline`), so a `fail` test cannot pass for an unrelated
+// reason such as a broken fixture.
+
+const attacker_policy: ByteArray =
+  #"77777777777777777777777777777777777777777777777777777777"
+
+fn own_tag() -> Data {
+  let tag: Data =
+    FeeTag { wallet: test_wallet_cred(), wallet_token_name: test_wallet_token_name }
+  tag
+}
+
+/// 1000 ADA vault spends 500 ADA at 50 bps -> required fee 2_500_000.
+fn valid_spend_tx() -> Transaction {
+  spend_tx(1_000_000_000, 500_000_000, 2_500_000, own_tag())
+    |> with_protocol_settings(default_protocol_settings(False, 50))
+}
+
+/// Replace the last output (the fee output in `spend_tx`) with `fee_out`.
+fn with_fee_output(tx: Transaction, fee_outs: List<Output>) -> Transaction {
+  let kept = list.take(tx.outputs, 2)
+  Transaction { ..tx, outputs: list.concat(kept, fee_outs) }
+}
+
+fn fee_output(address: Address, lovelace: Int, datum: Datum) -> Output {
+  Output { address, value: from_lovelace(lovelace), datum, reference_script: None }
+}
+
+test pass_valid_spend_baseline() {
+  run_withdraw(valid_spend_tx())
+}
+
+test fail_spend_missing_fee_output() fail {
+  run_withdraw(with_fee_output(valid_spend_tx(), []))
+}
+
+test fail_spend_fee_paid_to_attacker_address() fail {
+  let out =
+    fee_output(from_verification_key(test_stranger_vkh), 2_500_000, InlineDatum(own_tag()))
+  run_withdraw(with_fee_output(valid_spend_tx(), [out]))
+}
+
+test fail_spend_fee_to_collector_key_with_attacker_stake_credential() fail {
+  // Same payment key as fee_collector, but the attacker's delegation key:
+  // the address differs, so it is not the treasury.
+  let addr =
+    test_fee_collector_addr() |> with_delegation_key(test_stranger_vkh)
+  let out = fee_output(addr, 2_500_000, InlineDatum(own_tag()))
+  run_withdraw(with_fee_output(valid_spend_tx(), [out]))
+}
+
+test fail_spend_fee_output_without_tag() fail {
+  let out = fee_output(test_fee_collector_addr(), 2_500_000, NoDatum)
+  run_withdraw(with_fee_output(valid_spend_tx(), [out]))
+}
+
+test fail_spend_fee_tag_as_datum_hash_not_inline() fail {
+  let out =
+    fee_output(test_fee_collector_addr(), 2_500_000, DatumHash(test_wallet_hash))
+  run_withdraw(with_fee_output(valid_spend_tx(), [out]))
+}
+
+test fail_spend_fee_tag_for_other_wallet_credential() fail {
+  let tag: Data =
+    FeeTag { wallet: Script(attacker_policy), wallet_token_name: test_wallet_token_name }
+  let out = fee_output(test_fee_collector_addr(), 2_500_000, InlineDatum(tag))
+  run_withdraw(with_fee_output(valid_spend_tx(), [out]))
+}
+
+test fail_spend_fee_split_across_two_tagged_outputs() fail {
+  // 2 x 1_250_000 = 2_500_000 in total, but no single output covers the fee.
+  let half = fee_output(test_fee_collector_addr(), 1_250_000, InlineDatum(own_tag()))
+  run_withdraw(with_fee_output(valid_spend_tx(), [half, half]))
+}
+
+test fail_spend_forged_settings_zero_fee_wrong_policy() fail {
+  // Attacker mints their own "settings" NFT under another policy with fee 0
+  // and attaches it instead of the real Settings UTxO; no fee is paid.
+  let tx =
+    spend_tx(1_000_000_000, 500_000_000, 0, own_tag())
+      |> with_settings_under(
+          default_protocol_settings(False, 0),
+          attacker_policy,
+          test_settings_token_name,
+        )
+  run_withdraw(tx)
+}
+
+test fail_spend_forged_settings_right_policy_wrong_token_name() fail {
+  let tx =
+    spend_tx(1_000_000_000, 500_000_000, 0, own_tag())
+      |> with_settings_under(
+          default_protocol_settings(False, 0),
+          test_settings_policy,
+          "settings2",
+        )
+  run_withdraw(tx)
+}
+
+test fail_spend_forged_settings_listed_first_cannot_override_real() fail {
+  // Forged fee-0 Settings placed BEFORE the real 50 bps one; attacker pays no fee.
+  let tx =
+    spend_tx(1_000_000_000, 500_000_000, 0, own_tag())
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+      |> with_settings_under(
+          default_protocol_settings(False, 0),
+          attacker_policy,
+          test_settings_token_name,
+        )
+  run_withdraw(tx)
+}
+
+test fail_spend_settings_as_spent_input_not_reference() fail {
+  // The real Settings UTxO must be a reference input; spending it is not read.
+  let with_ref = valid_spend_tx()
+  expect [settings_ref, ..rest] = with_ref.reference_inputs
+  let tx =
+    Transaction {
+      ..with_ref,
+      inputs: [settings_ref, ..with_ref.inputs],
+      reference_inputs: rest,
+    }
+  run_withdraw(tx)
+}
+
+test fail_spend_negative_fee_bps_settings() fail {
+  // A negative fee_bps would make compute_fee negative and waive the fee.
+  let tx =
+    spend_tx(1_000_000_000, 500_000_000, 0, own_tag())
+      |> with_protocol_settings(default_protocol_settings(False, -50))
+  run_withdraw(tx)
+}
+
+test fail_spend_negative_min_fee_settings() fail {
+  let tx =
+    spend_tx(1_000_000_000, 500_000_000, 2_500_000, own_tag())
+      |> with_protocol_settings(
+          ProtocolSettings {
+            ..default_protocol_settings(False, 50),
+            min_fee_lovelace: -1,
+          },
+        )
+  run_withdraw(tx)
+}
+
+test fail_spend_guard_removed_from_continuation_spenders() fail {
+  // Attacker drops protocol_fee_guard from the continuation datum during a
+  // plain Spend so future spends skip the fee.
+  let tx = valid_spend_tx()
+  expect [_, ..rest] = tx.outputs
+  run_withdraw(Transaction { ..tx, outputs: [mock_wallet_output(500_000_000, []), ..rest] })
+}
+
+test fail_spend_guard_state_tampered_in_continuation() fail {
+  // Stateless guard data must stay the canonical `0` on both wallet legs.
+  let tampered: Data = 1
+  let tx = valid_spend_tx()
+  expect [_, ..rest] = tx.outputs
+  run_withdraw(
+    Transaction {
+      ..tx,
+      outputs: [
+        mock_wallet_output(500_000_000, [Pair(test_guard_hash, tampered)]),
+        ..rest
+      ],
+    },
+  )
+}
+
+test pass_deposit_only_needs_no_fee() {
+  // Net outflow < 0 (deposit): no fee required even at 50 bps.
+  let spenders = stateless_spenders()
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_wallet_input(0, 100_000_000, spenders)],
+      outputs: [mock_wallet_output(150_000_000, spenders)],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_withdraw(tx)
+}
+
+// -- Double satisfaction across two Smart Wallets in ONE transaction ----------
+
+fn run_withdraw_for(token_name: AssetName, tx: Transaction) -> Bool {
+  protocol_fee_guard.withdraw(
+    test_wallet_cred(),
+    token_name,
+    test_settings_policy,
+    test_settings_token_name,
+    0,
+    Script(test_guard_hash),
+    tx,
+  )
+}
+
+fn tag_for(token_name: AssetName) -> Data {
+  let tag: Data = FeeTag { wallet: test_wallet_cred(), wallet_token_name: token_name }
+  tag
+}
+
+/// Wallets "vault" and "vault2" each send out 500 ADA (fee 2_500_000 each).
+fn two_wallet_tx(fee_outputs: List<Output>) -> Transaction {
+  let spenders = stateless_spenders()
+  Transaction {
+    ..placeholder,
+    inputs: [
+      Input {
+        output_reference: mock_output_reference(0),
+        output: mock_named_wallet_output("vault", 1_000_000_000, spenders),
+      },
+      Input {
+        output_reference: mock_output_reference(1),
+        output: mock_named_wallet_output("vault2", 1_000_000_000, spenders),
+      },
+    ],
+    outputs: list.concat(
+      [
+        mock_named_wallet_output("vault", 500_000_000, spenders),
+        mock_named_wallet_output("vault2", 500_000_000, spenders),
+        mock_plain_output(test_payee_addr(), 1_000_000_000),
+      ],
+      fee_outputs,
+    ),
+  }
+    |> with_protocol_settings(default_protocol_settings(False, 50))
+}
+
+test pass_two_wallets_each_pay_own_tagged_fee() {
+  let tx =
+    two_wallet_tx(
+      [
+        mock_tagged_output(test_fee_collector_addr(), 2_500_000, tag_for("vault")),
+        mock_tagged_output(test_fee_collector_addr(), 2_500_000, tag_for("vault2")),
+      ],
+    )
+  run_withdraw_for("vault", tx) && run_withdraw_for("vault2", tx)
+}
+
+test fail_two_wallets_share_one_fee_output_double_satisfaction() fail {
+  // One 5 ADA fee output tagged for "vault" must not also satisfy "vault2".
+  let tx =
+    two_wallet_tx(
+      [mock_tagged_output(test_fee_collector_addr(), 5_000_000, tag_for("vault"))],
+    )
+  run_withdraw_for("vault2", tx)
+}
+
+test known_limitation_payment_to_fee_collector_doubles_as_fee() {
+  // DOCUMENTED (not a theft vector): when the vault pays the fee_collector
+  // itself, a single FeeTag-tagged output both carries the payment and
+  // satisfies the fee check, so the treasury gets `payout` instead of
+  // `payout + fee`. Only the protocol (the payee here) is short-changed.
+  let spenders = stateless_spenders()
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_wallet_input(0, 1_000_000_000, spenders)],
+      outputs: [
+        mock_wallet_output(900_000_000, spenders),
+        mock_tagged_output(test_fee_collector_addr(), 100_000_000, own_tag()),
+      ],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_withdraw(tx)
+}
+
+// ------------------------------- PROPERTY TESTS -------------------------------
+
+test prop_guard_accepts_exact_fee_for_any_outflow_and_bps(
+  (outflow, fee_bps) via fuzz.both(
+    fuzz.int_between(1, 900_000_000_000),
+    fuzz.int_between(0, protocol_settings.max_fee_bps),
+  ),
+) {
+  let settings = default_protocol_settings(False, fee_bps)
+  let fee = protocol_settings.compute_fee(outflow, settings)
+  let tx =
+    spend_tx(1_000_000_000_000, 1_000_000_000_000 - outflow, fee, own_tag())
+      |> with_protocol_settings(settings)
+  run_withdraw(tx)
+}
+
+test prop_guard_rejects_any_fee_shortfall(
+  (outflow, fee_bps, short) via fuzz.tuple3(
+    fuzz.int_between(1, 900_000_000_000),
+    fuzz.int_between(1, protocol_settings.max_fee_bps),
+    fuzz.int_between(1, 1_000_000_000_000),
+  ),
+) {
+  let settings = default_protocol_settings(False, fee_bps)
+  let fee = protocol_settings.compute_fee(outflow, settings)
+  // 1 <= shortfall <= fee: pay anything from 0 up to fee - 1.
+  let paid = fee - ( 1 + short % fee )
+  let tx =
+    spend_tx(1_000_000_000_000, 1_000_000_000_000 - outflow, paid, own_tag())
+      |> with_protocol_settings(settings)
+  !run_withdraw(tx)
 }

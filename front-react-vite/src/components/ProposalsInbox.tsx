@@ -2,7 +2,7 @@ import { useState } from "react";
 import { cardanoscanTxUrl } from "../config";
 import type { Proposal, ProposalStatus, Vault } from "../lib/api";
 import { formatAdaCompact, formatDateTime, shortHash } from "../lib/citaxProtocol";
-import { errorMessage, isRealTx } from "../lib/citax";
+import { errorMessage, isRealTx, requiredSigners } from "../lib/citax";
 import { signTxCbor, submitSignedTx, type ConnectedWalletSession } from "../lib/wallet";
 import { IconCheck, IconChevronDown, IconExternal, IconKey } from "./Icons";
 
@@ -73,6 +73,14 @@ export function ProposalsInbox({
       if (live && !walletIsSigner) {
         throw new Error(`Conectá la wallet de ${aliasFor(signerHash)} para firmar esta transacción.`);
       }
+      // The builder fixed which members sign; another member's signature would not count.
+      const required = live ? requiredSigners(p.tx_cbor) : [];
+      if (live && !required.includes(signerHash.toLowerCase())) {
+        const pending = required.filter((k) => !p.signed_by.some((s) => s.toLowerCase() === k));
+        throw new Error(
+          `Esta transacción no requiere tu firma. Firmantes pendientes: ${pending.map(aliasFor).join(", ") || "ninguno"}.`,
+        );
+      }
       // Demo proposals carry a placeholder body: record the signature without a wallet.
       const updatedCbor = walletIsSigner
         ? await signTxCbor(walletSession.wallet, p.tx_cbor, true)
@@ -102,6 +110,8 @@ export function ProposalsInbox({
           ? await submitSignedTx(walletSession.wallet, p.tx_cbor)
           : `${Date.now().toString(16).padStart(64, "b").slice(0, 64)}`;
       await onSubmitProposal(p.id, txHash);
+      // Submitted proposals leave the "open" list; show history so the explorer link stays visible.
+      setFilter("all");
       setFeedback({ id: p.id, ok: true, msg: "Transacción enviada a Cardano." });
     } catch (err) {
       setFeedback({

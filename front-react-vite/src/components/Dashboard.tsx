@@ -11,7 +11,16 @@ import {
 } from "../lib/api";
 import { computeVestedPreview, formatAdaCompact, shortHash, statusLabel } from "../lib/citaxProtocol";
 import { fetchAddressBalanceLovelace } from "../lib/provider";
-import { errorMessage, getVaultDeployment, liveBlocker, liveDeposit, liveMode } from "../lib/citax";
+import {
+  errorMessage,
+  getVaultDeployment,
+  liveBlocker,
+  liveDeposit,
+  liveMode,
+  liveSetProtocolPaused,
+  protocolAdminKeyHash,
+  readProtocolPaused,
+} from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import {
   IconArrowDown,
@@ -77,6 +86,47 @@ export function Dashboard({
   const [depositNote, setDepositNote] = useState("");
   const [depositing, setDepositing] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
+  const [protocol, setProtocol] = useState<{ paused: boolean } | null>(null);
+  const [pauseBusy, setPauseBusy] = useState(false);
+  const [pauseNote, setPauseNote] = useState<{ ok: boolean; msg: string } | null>(null);
+  const isProtocolAdmin =
+    walletSession !== null &&
+    !liveBlocker(walletSession) &&
+    walletSession.paymentKeyHash === protocolAdminKeyHash();
+
+  // Real Settings `paused` flag; unknown (null) when no provider is configured.
+  useEffect(() => {
+    let active = true;
+    readProtocolPaused()
+      .then((paused) => {
+        if (active) setProtocol({ paused });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleTogglePause() {
+    if (!walletSession || !protocol) return;
+    const next = !protocol.paused;
+    setPauseBusy(true);
+    setPauseNote(null);
+    try {
+      const txHash = await liveSetProtocolPaused(walletSession, next, (msg) =>
+        setPauseNote({ ok: true, msg }),
+      );
+      setProtocol({ paused: next });
+      setPauseNote({
+        ok: true,
+        msg: `${next ? "Protocolo pausado" : "Protocolo reanudado"}: ${shortHash(txHash, 10, 6)}.`,
+      });
+    } catch (err) {
+      setPauseNote({ ok: false, msg: errorMessage(err) });
+    } finally {
+      setPauseBusy(false);
+    }
+  }
 
   const vaultProposals = proposals.filter((p) => p.vault_id === vault.id);
   const vaultStreams = streams.filter((s) => s.vault_id === vault.id);
@@ -250,7 +300,11 @@ export function Dashboard({
         <span className="pill cobalt">
           Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
         </span>
-        <span className="pill ok">Protocolo activo</span>
+        {protocol?.paused ? (
+          <span className="pill danger">Protocolo pausado</span>
+        ) : (
+          <span className="pill ok">Protocolo activo</span>
+        )}
         <span className="pill">
           {vault.threshold} de {vault.members.length}{" "}
           {vault.members.length === 1 ? "firmante" : "firmantes"}
@@ -276,6 +330,26 @@ export function Dashboard({
           </span>
         )}
       </div>
+
+      {isProtocolAdmin && protocol && (
+        <div className="row-wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${protocol.paused ? "btn-primary" : "btn-ink"}`}
+            disabled={pauseBusy}
+            onClick={() => void handleTogglePause()}
+          >
+            <IconShield size={13} />
+            {pauseBusy
+              ? "Aplicando en Settings…"
+              : protocol.paused
+                ? "Reanudar protocolo"
+                : "Pausa de emergencia"}
+          </button>
+          <span className="field-hint">Congela todos los gastos de bóvedas vía ProtocolSettings.</span>
+        </div>
+      )}
+      {pauseNote && <div className={`note-box ${pauseNote.ok ? "ok" : "danger"}`}>{pauseNote.msg}</div>}
 
       <div className="code-panel">
         <div className="code-head">
@@ -678,6 +752,7 @@ export function Dashboard({
           vault={vault}
           vaultBalanceAda={effectiveBalanceAda}
           walletSession={walletSession}
+          protocolPaused={protocol?.paused ?? false}
           onCreateProposal={onCreateProposal}
           onClose={() => setShowSendSheet(false)}
         />

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CreateProposalPayload, ProposalKind, Vault } from "../lib/api";
-import { formatAdaCompact, simulatePreFlight } from "../lib/citaxProtocol";
+import { formatAdaCompact, shortHash, simulatePreFlight } from "../lib/citaxProtocol";
+import { detectAddressPoisoning, type KnownAddressEntry } from "../lib/exportCsv";
 import {
   errorMessage,
   getVaultDeployment,
@@ -10,7 +11,7 @@ import {
   readVaultSpendState,
 } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
-import { IconCheck, IconChevronDown, IconSend, IconX } from "./Icons";
+import { IconCheck, IconChevronDown, IconSend, IconShield, IconX } from "./Icons";
 
 interface PreFlightSimulatorProps {
   vault: Vault;
@@ -63,6 +64,20 @@ export function PreFlightSimulator({
   );
 
   const firstFailure = report.checks.find((c) => !c.passed);
+
+  const poisoningWarning = useMemo(() => {
+    const known: KnownAddressEntry[] = [
+      { label: `Bóveda (${vault.name})`, address: vault.wallet_address },
+      ...(vault.rules.allow_list ?? []).map((addr, idx) => ({
+        label: `Allowlist #${idx + 1}`,
+        address: addr,
+      })),
+    ];
+    if (walletSession?.changeAddress) {
+      known.push({ label: `Tu wallet (${walletSession.name})`, address: walletSession.changeAddress });
+    }
+    return detectAddressPoisoning(recipient, known);
+  }, [recipient, vault.name, vault.wallet_address, vault.rules.allow_list, walletSession]);
 
   useEffect(() => {
     const deployment = mode.live ? getVaultDeployment(vault.id) : null;
@@ -200,6 +215,19 @@ export function PreFlightSimulator({
             placeholder="addr_test1..."
             required
           />
+          {poisoningWarning && (
+            <div className="note-box danger" role="alert" style={{ marginTop: 6 }}>
+              <div className="row-wrap" style={{ gap: 6, fontWeight: 600 }}>
+                <IconShield size={14} />
+                Posible address poisoning detectado
+              </div>
+              <div style={{ marginTop: 4, fontSize: 12 }}>
+                Esta dirección comparte prefijo ({poisoningWarning.sharedPrefix} chars) y sufijo (
+                {poisoningWarning.sharedSuffix} chars) con <strong>{poisoningWarning.matchedLabel}</strong> (
+                <span className="mono">{shortHash(poisoningWarning.matchedAddress, 14, 6)}</span>), pero difiere en el medio. Verificá cada carácter antes de firmar.
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid-2">

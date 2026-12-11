@@ -14,6 +14,7 @@ import {
   formatAdaCompact,
   formatDateTime,
   shortHash, statusLabel } from "../lib/citaxProtocol";
+import { buildTreasuryAccountingCsv, downloadCsv } from "../lib/exportCsv";
 import {
   errorMessage,
   getVaultDeployment,
@@ -27,7 +28,7 @@ import {
   paymentKeyHash,
 } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
-import { IconCheck, IconChevronDown, IconExternal, IconPlus, IconX } from "./Icons";
+import { IconCheck, IconChevronDown, IconDownload, IconExternal, IconPlus, IconX } from "./Icons";
 
 interface PayrollEscrowProps {
   vault: Vault;
@@ -100,6 +101,12 @@ export function PayrollEscrow({
 
   const vaultStreams = streams.filter((s) => s.vault_id === vault.id);
   const vaultEscrows = escrows.filter((e) => e.vault_id === vault.id);
+
+  function handleExportCsv() {
+    const csv = buildTreasuryAccountingCsv(vault, [], vaultStreams, vaultEscrows);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsv(`citax-pagos-${vault.id}-${stamp}.csv`, csv);
+  }
 
   async function handleNewStream(e: React.FormEvent) {
     e.preventDefault();
@@ -331,16 +338,29 @@ export function PayrollEscrow({
           <span className="field-hint">{vault.name}</span>
         </div>
 
-        {subTab !== "batch" && (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => setShowCreateSheet(true)}
-          >
-            <IconPlus size={14} />
-            {subTab === "payroll" ? "Nueva nómina" : "Nuevo hito"}
-          </button>
-        )}
+        <div className="row-wrap">
+          {(vaultStreams.length > 0 || vaultEscrows.length > 0) && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleExportCsv}
+              title="Exportar nóminas y escrows a CSV contable"
+            >
+              <IconDownload size={13} />
+              Exportar CSV
+            </button>
+          )}
+          {subTab !== "batch" && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setShowCreateSheet(true)}
+            >
+              <IconPlus size={14} />
+              {subTab === "payroll" ? "Nueva nómina" : "Nuevo hito"}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="row-wrap" style={{ gap: 6 }}>

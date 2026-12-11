@@ -12,7 +12,8 @@ import {
   computeVestedPreview,
   formatAdaCompact,
   shortHash, statusLabel } from "../lib/citaxProtocol";
-import { IconChevronDown, IconCopy, IconExternal, IconShield } from "./Icons";
+import { buildTreasuryAccountingCsv, downloadCsv } from "../lib/exportCsv";
+import { IconChevronDown, IconCopy, IconDownload, IconExternal, IconShield } from "./Icons";
 
 interface PublicAuditProps {
   vaultId: string;
@@ -79,6 +80,18 @@ export function PublicAudit({
     setTimeout(() => setCopied(false), 1600);
   }
 
+  function handleExportCsv() {
+    if (!audit) return;
+    const csv = buildTreasuryAccountingCsv(
+      audit.vault,
+      audit.proposals,
+      audit.streams,
+      audit.escrows,
+    );
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsv(`citax-audit-${audit.vault.id}-${stamp}.csv`, csv);
+  }
+
   if (loading && !audit) {
     return (
       <div className="card" style={{ textAlign: "center", padding: 36 }}>
@@ -117,6 +130,15 @@ export function PublicAudit({
               ← Volver
             </button>
           )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={handleExportCsv}
+            title="Descargar libro contable CSV (propuestas, nóminas y escrows)"
+          >
+            <IconDownload size={13} />
+            Exportar CSV
+          </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void copyShareUrl()}>
             <IconCopy size={13} />
             {copied ? "Link copiado" : "Compartir"}

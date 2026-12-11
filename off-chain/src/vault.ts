@@ -4,18 +4,23 @@ import {
   type BuiltTx,
   type Data,
   deserializeDatum,
+  certificate,
   guard,
   mConStr0,
+  mint,
   type PartEntry,
   type PlutusScript,
+  type PlutusScriptInput,
   referenceInput,
   resolveScriptHash,
+  serializeNativeScript,
   output,
   spend,
   toMeshUtxo,
   TxBuilder,
   type UTxO,
   validity,
+  withdrawal,
 } from "@meshsdk/core";
 import {
   credentialToData,
@@ -23,7 +28,6 @@ import {
   type WalletDatum,
   feeCapScript,
   fullRecipientAllowListScript,
-  invokeWithdrawalScript,
   launchParts,
   lovelaceSpendingLimitScript,
   lovelaceSpendingPeriodLimitScript,
@@ -37,11 +41,12 @@ import {
   walletConfigToData,
   walletDatumToData,
   walletDepositParts,
-  walletMintParts,
+  walletMintRedeemer,
   walletSpendRedeemer,
 } from "@contracts-library/meshjs";
 
 import { findValidator, LANGUAGE_VERSION } from "./blueprint.js";
+import { estimateRefScriptMinUtxo, MAX_PUBLISH_BATCH_SCRIPT_BYTES, scriptByteSize } from "./reference-scripts.js";
 import { escrowLockParts, type EscrowTerms } from "./escrow.js";
 import { lovelaceOf, payrollLockParts, type PayrollTerms } from "./payroll.js";
 import {
@@ -106,7 +111,16 @@ export type VaultDeployment = {
   /** The global ProtocolSettings instance the fee guard reads. */
   protocol: SettingsRef;
   rules: VaultRules;
+  /**
+   * CIP-33 (spec §5.2.1): script hash → the UTxO holding that script as a
+   * reference script. Scripts listed here are referenced instead of attached,
+   * which is what lets all 5 rules + the fee guard fit in one tx.
+   */
+  refScripts?: RefScriptRefs;
 };
+
+export type OutRef = { txHash: string; outputIndex: number };
+export type RefScriptRefs = Record<string, OutRef>;
 
 /** Mutable spender state carried in the wallet datum. */
 export type VaultState = {
@@ -298,16 +312,31 @@ export async function createVaultSettings(
   return { built: await builder.build(parts, { payer: input.wallet }), config };
 }
 
+/** How a script goes into a part: by reference when `refs` holds it (CIP-33), else attached. */
+export function scriptSource(script: PlutusScript, refs?: RefScriptRefs): PlutusScriptInput {
+  const scriptHash = resolveScriptHash(script.code, script.version);
+  const reference = refs?.[scriptHash];
+  return reference ? { reference, scriptHash, version: script.version } : script;
+}
+
 /**
- * Step B (spec §5.2): mint the Smart Wallet, registering every rule and the
- * fee guard. The wallet's key becomes the vault admin. Run after Step A is on
- * chain (it needs a fresh seed UTxO). When an allow list is set, the current
- * fee collector is added to it, or no fee could ever be paid.
+ * Where reference scripts are parked: a native script `any []` address, which
+ * nothing can ever spend, so no wallet's coin selection can eat a vault's
+ * scripts. The lovelace under them is locked for good (spec §5.2.1).
  */
-export async function createVault(
+export function refScriptHolderAddress(networkId: number): string {
+  return serializeNativeScript({ type: "any", scripts: [] }, undefined, networkId).address;
+}
+
+/**
+ * Fix a vault's seed and rules before anything goes on chain (Step B input).
+ * When an allow list is set, the current fee collector is added to it, or no
+ * fee could ever be paid.
+ */
+export async function prepareVaultDeployment(
   input: CitaxInput & { protocol: SettingsRef },
   opts: { config: SettingsDeployment; members: string[]; threshold: number; rules?: VaultRules },
-): Promise<{ built: BuiltTx; deployment: VaultDeployment }> {
+): Promise<VaultDeployment> {
   const networkId = networkIdOf(input.network);
   const builder = new TxBuilder({ network: input.network, provider: input.provider });
   const { utxos, changeAddress } = await builder.readPayer(input.wallet);
@@ -316,8 +345,7 @@ export async function createVault(
   );
   if (!seed) throw new Error("No UTxOs found in wallet");
 
-  const rules = { ...(opts.rules ?? {}) };
-  assertInlineRulesBudget(rules);
+  const rules: VaultRules = { ...opts.rules };
   if (rules.allowList) {
     const settingsUtxo = await findSettingsUtxo(input.provider, input.protocol);
     if (!settingsUtxo) throw new Error("ProtocolSettings UTxO not found");
@@ -327,7 +355,7 @@ export async function createVault(
   }
 
   const walletSeed = { txHash: seed.txHash, outputIndex: seed.outputIndex };
-  const deployment: VaultDeployment = {
+  return {
     config: opts.config,
     members: opts.members,
     threshold: opts.threshold,
@@ -337,22 +365,100 @@ export async function createVault(
     protocol: input.protocol,
     rules,
   };
+}
+
+/**
+ * CIP-33 Step B0 (spec §5.2.1): publish the next batch of this vault's scripts
+ * (the Smart Wallet, every rule, the fee guard) as reference scripts. Each call
+ * covers what fits in one tx (~12.5 KB of scripts) and never spends the vault's
+ * seed; submit it, then call again with the returned `refs` until `remaining`
+ * is 0. Then pass `{ ...deployment, refScripts: refs }` to `createVault`.
+ */
+export async function buildPublishVaultRefScriptsTx(
+  input: CitaxInput,
+  dep: VaultDeployment,
+  published: RefScriptRefs = {},
+): Promise<{ built: BuiltTx; refs: RefScriptRefs; remaining: number }> {
+  const networkId = networkIdOf(input.network);
+  const scripts = vaultScripts(dep, networkId);
+  const pending = [scripts.wallet, ...scripts.rules.map((r) => r.script)]
+    .map((script) => ({ script, hash: resolveScriptHash(script.code, script.version), bytes: scriptByteSize(script) }))
+    .filter((e) => !published[e.hash]);
+  if (pending.length === 0) throw new Error("Every vault script is already published");
+
+  const batch: typeof pending = [];
+  let bytes = 0;
+  for (const e of pending) {
+    if (batch.length > 0 && bytes + e.bytes > MAX_PUBLISH_BATCH_SCRIPT_BYTES) break;
+    batch.push(e);
+    bytes += e.bytes;
+  }
+  const holder = refScriptHolderAddress(networkId);
+  const parts: PartEntry[] = batch.map((e) =>
+    output({
+      label: `ref:${e.hash}`,
+      address: holder,
+      value: { lovelace: estimateRefScriptMinUtxo(e.bytes) },
+      scriptRef: e.script,
+    }),
+  );
+  const seed = dep.walletSeed;
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const built = await builder.build(parts, {
+    payer: input.wallet,
+    canSelect: (u) => u.txHash !== seed.txHash || u.outputIndex !== seed.outputIndex,
+  });
+  const refs: RefScriptRefs = { ...published };
+  for (const e of batch) {
+    const out = built.outputs.find((o) => o.label === `ref:${e.hash}`);
+    if (!out) throw new Error(`Reference output for ${e.hash} missing from the built tx`);
+    refs[e.hash] = { txHash: built.txHash, outputIndex: out.outputIndex };
+  }
+  return { built, refs, remaining: pending.length - batch.length };
+}
+
+/**
+ * Step B (spec §5.2): mint the Smart Wallet, registering every rule and the
+ * fee guard. The wallet's key becomes the vault admin. Run after Step A is on
+ * chain (it needs a fresh seed UTxO). Pass `deployment` (from
+ * `prepareVaultDeployment`, with `refScripts` once published) to reference the
+ * scripts instead of attaching them: the only way past 2 extra rules.
+ */
+export async function createVault(
+  input: CitaxInput & { protocol: SettingsRef },
+  opts: { config: SettingsDeployment; members: string[]; threshold: number; rules?: VaultRules; deployment?: VaultDeployment },
+): Promise<{ built: BuiltTx; deployment: VaultDeployment }> {
+  const deployment = opts.deployment ?? (await prepareVaultDeployment(input, opts));
+  const refs = deployment.refScripts;
+  if (!refs) assertInlineRulesBudget(deployment.rules);
+  const networkId = networkIdOf(input.network);
+  const builder = new TxBuilder({ network: input.network, provider: input.provider });
+  const { utxos } = await builder.readPayer(input.wallet);
+  const seed = utxos.find(
+    (u) => u.txHash === deployment.walletSeed.txHash && u.outputIndex === deployment.walletSeed.outputIndex,
+  );
+  if (!seed) throw new Error("Vault seed UTxO is no longer in the wallet: prepare the deployment again");
+
   const scripts = vaultScripts(deployment, networkId);
   const initialDatum = walletDatumFor(scripts, {});
-  const baseMintParts = walletMintParts({
-    script: scripts.wallet,
-    walletTokenName: deployment.walletTokenName,
-    seedUtxo: toMeshUtxo(seed),
-    datum: initialDatum,
-    admin: { kind: "key", hash: deployment.adminKeyHash },
-    registerScripts: scripts.rules.map((r) => r.script),
-    networkId: networkId as 0 | 1,
-  });
-  // @contracts-library/meshjs v0.2.0 hardcodes 1.5 ADA on walletMintParts's wallet
-  // output, which is below Cardano's min-UTxO (~2.05 ADA) when all 5 AI Agent
-  // guardrails + protocol_fee_guard are stored inline in WalletDatum.
+  // Same parts as contracts-library's walletMintParts, with each script by
+  // reference when published. The wallet output carries MIN_VAULT_LOVELACE, not
+  // the library's hardcoded 1.5 ADA: below min-UTxO with 6 spenders inline.
   const parts: PartEntry[] = [
-    ...baseMintParts.slice(0, -1),
+    guard.pubKey({ keyHash: deployment.adminKeyHash }),
+    scripts.rules.map((r) =>
+      certificate.stakeRegistration({
+        stake: { type: "SCRIPT", value: r.hash },
+        witness: { plutus: scriptSource(r.script, refs), redeemer: { data: mConStr0([]) } },
+      }),
+    ),
+    mint.plutus({
+      script: scriptSource(scripts.wallet, refs),
+      policyId: scripts.walletPolicy,
+      redeemer: { data: (tx) => walletMintRedeemer(tx.output("wallet")) },
+      assets: { [deployment.walletTokenName]: 1n },
+    }),
+    spend.pubKey({ utxo: toMeshUtxo(seed) }),
     output({
       label: "wallet",
       address: scripts.address,
@@ -458,9 +564,16 @@ export async function vaultSpendParts(
   );
   const parts: PartEntry[] = [
     opts.signers.map((keyHash) => guard.pubKey({ keyHash })),
-    vault.scripts.rules.map((r) => invokeWithdrawalScript(r.script)),
+    // withdraw-0 per rule, as contracts-library's invokeWithdrawalScript, by reference when published
+    vault.scripts.rules.map((r) =>
+      withdrawal.plutus({ script: scriptSource(r.script, dep.refScripts), redeemer: { data: mConStr0([]) }, amount: 0n }),
+    ),
     validity({ from: validFrom, until: validUntil }),
-    spend.plutus({ utxo: vault.utxo, script: vault.scripts.wallet, redeemer: { data: walletSpendRedeemer() } }),
+    spend.plutus({
+      utxo: vault.utxo,
+      script: scriptSource(vault.scripts.wallet, dep.refScripts),
+      redeemer: { data: walletSpendRedeemer() },
+    }),
     referenceInput({ utxo: configUtxo }),
     referenceInput({ utxo: protocolUtxo }),
     ...payouts,

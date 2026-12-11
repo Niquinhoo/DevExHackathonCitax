@@ -16,15 +16,19 @@ import {
   settingsRefFor,
 } from "./protocol-settings.js";
 import {
+  buildAiAgentCardRules,
   buildBatchFundPayrollFromVaultTx,
   buildFundEscrowFromVaultTx,
   buildFundPayrollFromVaultTx,
   buildInlineAiAgentCardRules,
+  buildPublishVaultRefScriptsTx,
   buildVaultSpendTx,
   createVault,
   createVaultSettings,
   depositToVault,
   fetchVault,
+  prepareVaultDeployment,
+  type RefScriptRefs,
 } from "./vault.js";
 
 // End-to-end on a local Yaci devnet (spec §5): ProtocolSettings → 2-of-3 Main
@@ -238,6 +242,64 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
           { signers: [agentKey], ttlMs: TTL },
         ),
       ).rejects.toThrow();
+
+      // 6c. CIP-33 (T-11.1): all 5 guardrails + protocol_fee_guard in ONE vault. Inline it is ~20 KB
+      // (> 16 KB max tx); with the scripts published as reference scripts, mint and spend both fit.
+      const fullRules = buildAiAgentCardRules({
+        maxPerTxLovelace: 25_000_000,
+        periodBudgetLovelace: 60_000_000,
+        periodMs: 86_400_000,
+        cooldownMs: 60_000,
+        allowedVendors: [vendorAddr, agentAddr],
+        maxNetworkFeeLovelace: 5_000_000,
+      });
+      const agentAsAdmin = { provider, wallet: agent, network };
+      // The seed must survive the publishing txs, so the payer needs a second UTxO.
+      await provider.addressTopup(agentAddr, "1000");
+      for (let i = 0; i < 60 && (await provider.fetchAddressUTxOs(agentAddr)).length < 2; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      const fullCfg = await createVaultSettings(agentAsAdmin, { members: [agentKey], threshold: 1 });
+      await send(fullCfg.built, agent);
+      const fullPrepared = await prepareVaultDeployment(
+        { ...agentAsAdmin, protocol },
+        { config: fullCfg.config, members: [agentKey], threshold: 1, rules: fullRules },
+      );
+      await expect(
+        createVault({ ...agentAsAdmin, protocol }, { config: fullCfg.config, members: [agentKey], threshold: 1, rules: fullRules }),
+      ).rejects.toThrow(/16,384/); // the inline path still refuses 5 rules
+      let refs: RefScriptRefs = {};
+      for (let remaining = 1; remaining > 0; ) {
+        const pub = await buildPublishVaultRefScriptsTx(agentAsAdmin, fullPrepared, refs);
+        await send(pub.built, agent);
+        ({ refs, remaining } = pub);
+      }
+      expect(Object.keys(refs)).toHaveLength(7); // wallet + 5 rules + fee guard
+      const fullCard = await createVault(
+        { ...agentAsAdmin, protocol },
+        { config: fullCfg.config, members: [agentKey], threshold: 1, deployment: { ...fullPrepared, refScripts: refs } },
+      );
+      expect(fullCard.built.tx.length / 2).toBeLessThan(16_384);
+      await send(fullCard.built, agent);
+      await send(await depositToVault(agentAsAdmin, fullCard.deployment, 100n * ADA), agent);
+
+      const fullInput = { ...agentAsAdmin, deployment: fullCard.deployment };
+      const vendorBefore = await balance(provider, vendorAddr);
+      const fullSpend = await buildVaultSpendTx(
+        fullInput,
+        { address: vendorAddr, lovelace: 10n * ADA },
+        { signers: [agentKey], ttlMs: TTL },
+      );
+      expect(fullSpend.built.tx.length / 2).toBeLessThan(16_384);
+      await send(fullSpend.built, agent);
+      expect(await balance(provider, vendorAddr)).toBe(vendorBefore + 10n * ADA);
+      const fullState = (await fetchVault(agentAsAdmin, fullCard.deployment)).state;
+      expect(fullState.window?.lastUpper).toBeGreaterThan(0); // stateful rules advanced on chain
+      expect(fullState.period?.accSpend).toBeGreaterThan(0);
+      // Off-chain pre-flight still blocks what the on-chain rules would reject.
+      await expect(
+        buildVaultSpendTx(fullInput, { address: vendorAddr, lovelace: 30n * ADA }, { signers: [agentKey], ttlMs: TTL }),
+      ).rejects.toThrow(/limit/i);
 
       // 7. Pause, then refund a wallet-funded escrow after its deadline.
       const settings = new ProtocolSettings({ ...input, deployment: launched.deployment });

@@ -193,6 +193,13 @@ Expect `Some(datum) = datum_opt`. The amount checks live in the `Approve` branch
 - **Step B (Mint Smart Wallet):** `walletMintParts` with:
   - `registerScripts`: selected built-in rules (e.g. `lovelaceSpendingLimit`, `lovelaceSpendingPeriodLimit`, `fullRecipientAllowList`, `feeCap`) + our custom `protocol_fee_guard`.
   - `datum`: initial `WalletDatum { spenders, depositors }`.
+- **Inline limit:** attached scripts must fit Cardano's 16,384-byte `maxTxSize`. Inline registration allows at most 2 extra rules + `protocol_fee_guard` (`MAX_INLINE_EXTRA_RULES`); all 5 rules + the guard + the Smart Wallet total ~20 KB.
+
+### 5.2.1 Create Vault with CIP-33 Reference Scripts (5+ guardrails)
+- **Step B0 (Publish, 2 txs for 5 rules):** after the vault's seed is fixed (`prepareVaultDeployment`), each script of the vault (Smart Wallet, every rule, `protocol_fee_guard`; all are parameterized by the wallet policy, so per vault) is put in an output's `script_ref`. Each publishing tx carries ≤ ~12.5 KB of scripts and never spends the seed. Outputs sit at the native-script address `any []` (no one can spend it), so no coin selection can consume a vault's scripts; their min-UTxO lovelace is locked for good.
+- **Step B (Mint):** as §5.2, but every stake registration certificate and the mint policy name the script by reference (`VaultDeployment.refScripts: scriptHash → out ref`). The ledger reads them from reference inputs, so the tx carries no script bytes.
+- **Spend (§5.4, §5.5, §5.7):** every withdraw-0 and the wallet spend use the same references. No validator changes: same scripts, same hashes, same on-chain checks.
+- **Invariant:** a script hash in `refScripts` must point to a UTxO whose `script_ref` hashes to it; otherwise the ledger rejects the tx (it never runs a different script).
 
 ### 5.3 Deposit to Vault
 - `walletDepositParts`: adds ADA/tokens to the vault UTxO, preserving `spenders` and NFT.

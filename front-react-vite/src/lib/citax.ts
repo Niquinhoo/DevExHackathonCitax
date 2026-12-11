@@ -42,6 +42,7 @@ import {
 } from "devexhackathoncitax-off-chain";
 import type { VaultRules } from "./api";
 import { config, missingConfig } from "../config";
+import { wrapWalletWithLiveUtxos } from "./liveUtxos";
 import { getChainProvider } from "./provider";
 import type { ConnectedWalletSession } from "./wallet";
 
@@ -146,10 +147,12 @@ export function liveContext(session: ConnectedWalletSession): LiveContext {
   if (!protocolDeployment) throw new Error("VITE_CITAX_PROTOCOL no está configurado");
   const network = config.network;
   const networkId = networkIdOf(network);
+  const provider = getChainProvider();
+  const safeWallet = wrapWalletWithLiveUtxos(session.wallet, provider, session.changeAddress);
   return {
-    provider: getChainProvider(),
-    // BrowserWallet is a Mesh-format wallet: it reads UTxOs and signs.
-    wallet: session.wallet as unknown as CitaxInput["wallet"],
+    provider,
+    // BrowserWallet is a Mesh-format wallet, wrapped to strip stale CIP-30 UTxOs.
+    wallet: safeWallet as unknown as CitaxInput["wallet"],
     network,
     networkId,
     protocol: settingsRefFor(protocolDeployment, networkId),

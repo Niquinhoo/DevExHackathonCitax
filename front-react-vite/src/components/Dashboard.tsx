@@ -38,6 +38,7 @@ import {
   IconX,
 } from "./Icons";
 import { PreFlightSimulator } from "./PreFlightSimulator";
+import { AgentPromptInjectionDemo } from "./AgentPromptInjectionDemo";
 
 interface DashboardProps {
   vaults: Vault[];
@@ -882,6 +883,8 @@ export function Dashboard({
                 )}
               </div>
             )}
+
+            <AgentPromptInjectionDemo vault={vault} />
 
             <div className="row-wrap" style={{ gap: 8 }}>
               <button

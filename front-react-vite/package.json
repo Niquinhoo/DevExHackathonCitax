@@ -8,7 +8,8 @@
     "prebuild": "npm --prefix ../off-chain run build",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "npm run build -- --mode cloudflare && wrangler deploy"
   },
   "dependencies": {
     "@meshsdk/core": "^2.0.1",
@@ -25,6 +26,7 @@
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
-    "vite-plugin-node-polyfills": "^0.28.0"
+    "vite-plugin-node-polyfills": "^0.28.0",
+    "wrangler": "^4.172.1"
   }
 }

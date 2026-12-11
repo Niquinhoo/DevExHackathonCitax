@@ -28,7 +28,8 @@ export function expectedWalletNetworkId(): 0 | 1 {
 
 export function missingConfig(): string[] {
   const missing: string[] = [];
-  if (config.provider !== "koios" && !config.providerKey) {
+  const keyless = config.provider === "koios" || (config.provider === "demeter" && !!config.demeterUrl);
+  if (!keyless && !config.providerKey) {
     missing.push("VITE_PROVIDER_KEY");
   }
   return missing;

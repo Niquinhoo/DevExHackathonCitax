@@ -17,7 +17,7 @@ WORKDIR /app
 COPY --from=builder /app/target/release/api-rust /usr/local/bin/api-rust
 
 ENV API_PORT=8080
-ENV DATA_FILE=/app/data/citax-state.json
+ENV API_STATE_PATH=/app/data/state.json
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

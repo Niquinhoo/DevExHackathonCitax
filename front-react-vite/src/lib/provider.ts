@@ -7,7 +7,8 @@ export type CardanoProvider = IFetcher & ISubmitter;
 let cachedProvider: CardanoProvider | null = null;
 
 function demeterEndpoint(): string {
-  if (config.demeterUrl) return config.demeterUrl.replace(/\/+$/, "");
+  // A path like "/chain" means the same-origin Worker proxy (key stays server-side).
+  if (config.demeterUrl) return new URL(config.demeterUrl, window.location.origin).href.replace(/\/+$/, "");
   const slug =
     config.network === "mainnet"
       ? "cardano-mainnet"

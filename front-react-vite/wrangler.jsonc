@@ -1,0 +1,16 @@
+{
+  // Front PWA: static assets (vite build -> dist/) + /chain/* proxy to Demeter.
+  // Deploy: npm run deploy (from front-react-vite/). Secret: wrangler secret put DEMETER_URL
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "citax-front",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // SPA fallback: /audit/:id survives a hard refresh.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/chain/*"]
+  },
+  "observability": { "enabled": true }
+}

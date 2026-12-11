@@ -32,3 +32,6 @@ Thumbs.db
 devnet/.yaci-devnet.log
 devnet/logs/
 devnet/yaci-cli.history
+
+# Local agent tooling (team board client); not part of the submission
+.agents/

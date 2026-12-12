@@ -432,7 +432,7 @@ export default function App() {
         </nav>
 
         <div className="sidebar-vaults">
-          <span className="sidebar-section-label">Bóvedas</span>
+          <span className="sidebar-section-label">{tr(lang, "Bóvedas", "Vaults")}</span>
           <div className="sidebar-vault-list">
             {vaults.map((v) => {
               const isCurrent = v.id === activeVault?.id;
@@ -487,7 +487,11 @@ export default function App() {
 
           {apiStatus === "waking" && (
             <div className="note-box" role="status" aria-live="polite" style={{ marginBottom: 12 }}>
-              Conectando con la API… despertando servidor en cold start (reintentando automáticamente).
+              {tr(
+                lang,
+                "Conectando con la API… despertando servidor en cold start (reintentando automáticamente).",
+                "Connecting to API… waking server from cold start (retrying automatically).",
+              )}
             </div>
           )}
 

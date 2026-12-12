@@ -176,7 +176,7 @@ export function TryGuide({
               <span className="row-title">
                 1. {tr(lang, "Inspeccionar Tesorería Real en Preprod & CIP-33 (1.6 KB)", "Inspect Live Preprod Treasury & CIP-33 (1.6 KB)")}
               </span>
-              <span className="row-sub">
+              <span className="row-sub" style={{ whiteSpace: "normal" }}>
                 {tr(
                   lang,
                   "Verificá los saldos reales (400 ADA + 186.5 ADA) y las 5 transacciones clave confirmadas en Cardanoscan, incluido el vault CIP-33 de 5 guardrails.",
@@ -204,7 +204,7 @@ export function TryGuide({
               <span className="row-title">
                 2. {tr(lang, "AI Agent Card · Demo 'Prompt-Injection Proof' + Mini MCP", "AI Agent Card · 'Prompt-Injection Proof' Demo + Mini MCP")}
               </span>
-              <span className="row-sub">
+              <span className="row-sub" style={{ whiteSpace: "normal" }}>
                 {tr(
                   lang,
                   "Cambiá a AI Agent Card y abrí 'Agente IA' → 'Simular secuencia' para ver cómo L1 bloquea sobregastos y desvíos aunque el LLM sea hackeado. CLI MCP: npm --prefix off-chain run mcp",
@@ -232,7 +232,7 @@ export function TryGuide({
               <span className="row-title">
                 3. {tr(lang, "Simulador Pre-Flight (4 reglas withdraw-0 + Anti-Poisoning)", "Pre-Flight Simulator (4 withdraw-0 Rules + Anti-Poisoning)")}
               </span>
-              <span className="row-sub">
+              <span className="row-sub" style={{ whiteSpace: "normal" }}>
                 {tr(
                   lang,
                   "Tocá 'Enviar desde la bóveda' en el Dashboard: probá 100 ADA (bloqueado) vs 10 ADA (OK con 0.50% FeeTag, mín. 1.5 ADA) sin necesidad de wallet.",
@@ -252,7 +252,7 @@ export function TryGuide({
               <span className="row-title">
                 4. {tr(lang, "Nómina Batch (1 firma → 25) & Staking Auto-Financiado (~3% APY)", "Atomic Batch Payroll (1 sig → 25) & Self-Funding Staking (~3% APY)")}
               </span>
-              <span className="row-sub">
+              <span className="row-sub" style={{ whiteSpace: "normal" }}>
                 {tr(
                   lang,
                   "Explorá Pagos ('Lote 1 firma' 150 ADA, Vesting en vivo y Escrows) y Bóvedas (estimador de bytes <16 KB y calculadora Self-Funding Staked Treasury).",
@@ -278,7 +278,7 @@ export function TryGuide({
               <span className="row-title">
                 5. {tr(lang, "Portal Público /audit + Catalyst PoA (SHA-256 & CIP-8)", "Public /audit Portal + Catalyst PoA (SHA-256 & CIP-8)")}
               </span>
-              <span className="row-sub">
+              <span className="row-sub" style={{ whiteSpace: "normal" }}>
                 {tr(
                   lang,
                   "Abrí la vista de solo lectura para votantes de Project Catalyst, descargá el reporte PoA (.md/.json) con hash SHA-256 y el libro contable CSV.",

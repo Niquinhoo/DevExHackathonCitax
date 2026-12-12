@@ -6,12 +6,14 @@ import {
   IconDownload,
   IconHome,
   IconPullRequest,
+  IconShield,
   IconStream,
   IconVault,
 } from "./components/Icons";
 import { PayrollEscrow } from "./components/PayrollEscrow";
 import { ProposalsInbox } from "./components/ProposalsInbox";
 import { PublicAudit } from "./components/PublicAudit";
+import { TryGuide } from "./components/TryGuide";
 import { WalletBar } from "./components/WalletBar";
 import { config } from "./config";
 import { tr, useLang } from "./lib/i18n";
@@ -37,7 +39,7 @@ import {
 import type { ConnectedWalletSession } from "./lib/wallet";
 import "./App.css";
 
-type ActiveView = "dashboard" | "proposals" | "payroll" | "vaults" | "audit";
+type ActiveView = "dashboard" | "proposals" | "payroll" | "vaults" | "audit" | "try";
 
 const TABS = [
   { id: "dashboard", label: "Inicio", Icon: IconHome },
@@ -47,6 +49,9 @@ const TABS = [
 ] as const;
 
 function parseInitialRoute(): { view: ActiveView; auditVaultId: string | null } {
+  if (window.location.pathname === "/try" || window.location.pathname === "/try/") {
+    return { view: "try", auditVaultId: null };
+  }
   const match = window.location.pathname.match(/^\/audit\/([^/]+)$/);
   if (match) {
     return { view: "audit", auditVaultId: decodeURIComponent(match[1]) };
@@ -135,6 +140,11 @@ export default function App() {
       const vid = targetAuditId ?? activeVault?.id ?? "vault-citax-catalyst";
       setAuditVaultId(vid);
       window.history.pushState({}, "", `/audit/${encodeURIComponent(vid)}`);
+    } else if (nextView === "try") {
+      setAuditVaultId(null);
+      if (window.location.pathname !== "/try") {
+        window.history.pushState({}, "", "/try");
+      }
     } else {
       setAuditVaultId(null);
       if (window.location.pathname !== "/") {
@@ -367,6 +377,7 @@ export default function App() {
     payroll: tr(lang, "Nómina Vesting y Escrows", "Streaming Payroll & Escrows"),
     vaults: tr(lang, "Bóvedas y Smart Accounts", "Vaults & Smart Accounts"),
     audit: tr(lang, "Auditoría pública", "Public Audit"),
+    try: tr(lang, "Recorrido guiado (2 min)", "2-Minute Guided Tour"),
   };
 
   return (
@@ -407,7 +418,16 @@ export default function App() {
             onClick={() => navigate("audit", activeVault?.id)}
           >
             <IconAudit size={18} />
-            <span>Auditoría</span>
+            <span>{tr(lang, "Auditoría", "Audit")}</span>
+          </button>
+          <button
+            type="button"
+            className={`sidebar-item ${view === "try" ? "active" : ""}`}
+            aria-current={view === "try" ? "page" : undefined}
+            onClick={() => navigate("try")}
+          >
+            <IconShield size={18} />
+            <span>{tr(lang, "Probar (2 min)", "Try Tour (2m)")}</span>
           </button>
         </nav>
 
@@ -550,7 +570,20 @@ export default function App() {
               fallbackProposals={proposals}
               fallbackStreams={streams}
               fallbackEscrows={escrows}
+              walletSession={walletSession}
               onBack={() => navigate("dashboard")}
+            />
+          )}
+
+          {view === "try" && (
+            <TryGuide
+              vaults={vaults}
+              walletSession={walletSession}
+              onSelectVault={(id) => setSelectedVaultId(id)}
+              onOpenDashboard={() => navigate("dashboard")}
+              onOpenPayroll={() => navigate("payroll")}
+              onOpenVaults={() => navigate("vaults")}
+              onOpenAudit={(id) => navigate("audit", id)}
             />
           )}
         </main>
@@ -568,7 +601,7 @@ export default function App() {
             <span className="nav-icon">
               <Icon size={22} />
             </span>
-            <span>{label}</span>
+            <span>{tabLabel[id] ?? label}</span>
             {id === "proposals" && pendingForActive > 0 && (
               <span className="mobile-badge" aria-label={`${pendingForActive} por firmar`}>
                 {pendingForActive}

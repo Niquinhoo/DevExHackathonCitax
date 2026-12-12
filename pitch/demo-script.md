@@ -4,7 +4,8 @@ Backup recording of the live demo, run on **Cardano Preprod** from the public UR
 
 - **Front:** https://citax-front.nicotrib699.workers.dev
 - **API:** https://citax-api.nicotrib699.workers.dev/health
-- **Video:** _pending: link added after recording (unlisted YouTube or public Drive)_
+- **Video (full, with wallets):** _pending: link added after recording (unlisted YouTube or public Drive)_
+- **Video (wallet-free walkthrough, scenes 4–6):** [1080p](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-1080p.mp4) · [720p](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-720p.mp4) · [poster](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg)
 
 ## Setup (before recording, off camera)
 
@@ -26,5 +27,6 @@ Backup recording of the live demo, run on **Cardano Preprod** from the public UR
 ## Recording notes
 
 - OBS, 1920×1080, 30 fps; cut waiting time for confirmations (each takes about 20 s on Preprod).
+- Scenes 4–6 and a read-only tour of every tab can be recorded without a wallet, at several resolutions (720p to 4K, plus a vertical mobile cut): see [`recording/`](recording/README.md). Only scenes 1–3, which sign real transactions, need OBS and the two wallets.
 - If one step fails on Preprod, record it again; do not stage a fake success.
 - Upload the video outside the repo (it is too heavy to commit) and replace the _pending_ line above with the link.

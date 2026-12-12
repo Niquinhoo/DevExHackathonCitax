@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Worker A: Aiken build, blueprint contract check, 93 tests & advisory fmt
+          # Worker A: Aiken build, blueprint contract check, tests & advisory fmt
           (
             just build-on-chain
             node -e '
@@ -183,6 +183,13 @@ jobs:
       - name: Phase 2 — Build off-chain package once (blueprint + tsc)
         working-directory: off-chain
         run: npm run build
+
+      # The build configs leave test files out, so a test can call an API that no
+      # longer exists and still "pass" (any thrown error satisfies rejects.toThrow()).
+      - name: Type-check test files (off-chain + frontend)
+        run: |
+          npm --prefix off-chain run typecheck
+          npm --prefix front-react-vite run typecheck:tests
 
       - name: Phase 3 (parallel) — Cross-repo oxlint, off-chain & frontend coverage, frontend build
         run: |
@@ -421,13 +428,15 @@ jobs:
           CARDANO_INIT_REQUIRE_DEVNET: "1"
         run: node devnet/integration.test.mjs
 
-      - name: Citax end-to-end suite + live coverage
+      # Every *.integration.test.ts, as `just test` runs them: listing files here
+      # let a broken suite (negative.integration.test.ts) stay out of CI unnoticed.
+      - name: Citax end-to-end suites + live coverage
         working-directory: off-chain
         env:
           INDEXER_URL: http://localhost:8080/api/v1/
           YACI_ADMIN_URL: http://localhost:10000
           CARDANO_INIT_REQUIRE_DEVNET: "1"
-        run: npx vitest run --coverage src/contract.integration.test.ts
+        run: npx vitest run --coverage integration.test
 
       - name: Publish E2E coverage summary
         if: always()

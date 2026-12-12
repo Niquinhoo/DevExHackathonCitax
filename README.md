@@ -87,7 +87,7 @@ Prerequisites: [`just`](https://just.systems), [Aiken](https://aiken-lang.org) `
 
 ```bash
 just build      # Compiles Aiken -> blueprint/plutus.json, then builds off-chain MeshJS (~1–2 min after npm install)
-just test       # Builds blueprint + 93 Aiken tests + 24 off-chain Vitest + Yaci DevKit E2E (~4 min with devnet)
+just test       # Builds blueprint + 95 Aiken tests + 46 off-chain Vitest (incl. 2 Yaci DevKit E2E suites) (~7 min with devnet)
 just api        # Runs Rust/Axum multisig & audit API on :8080 (copy api-rust/.env.example -> .env)
 just frontend   # Runs React/Vite PWA against preprod on :5173 (copy front-react-vite/.env.example -> .env)
 ```
@@ -111,7 +111,7 @@ just frontend   # Runs React/Vite PWA against preprod on :5173 (copy front-react
 
 ## Security & Verification
 
-**124 automated tests** across all 4 stacks (CI green in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)): **93 Aiken tests** (83 unit + 10 property/fuzz = **1,083 checks**, 0 warnings), **24 off-chain Vitest + Yaci E2E**, **7 Rust Cargo tests**, and **0 `oxlint` warnings**.
+**174 automated tests** across all 4 stacks (CI green in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)): **95 Aiken tests** (85 unit + 10 property/fuzz = **1,085 checks**, 0 warnings), **46 off-chain Vitest** (44 unit + 2 Yaci DevKit E2E suites: the full flow and an adversarial suite), **10 Rust Cargo tests**, **23 frontend + Worker Vitest**, and **0 `oxlint` warnings**. CI also type-checks every test file.
 
 - **Anti-Double-Satisfaction:** Tagged `FeeTag` and `EscrowPayoutTag` inline datums bound to exact vault token / spent `OutputReference` (including `payee == fee_collector` hardening).
 - **Authenticated Settings & Fee Ceiling:** `settings_policy` and `settings_token_name` are compile-time parameters; `fee_bps` has an immutable `<= 500` (5%) hard cap.
@@ -135,9 +135,9 @@ Full threat model & test-to-attack matrix: [`SECURITY.md`](SECURITY.md) · Proto
 
 | Path | Contents |
 |---|---|
-| `on-chain/` | Aiken Plutus V3 validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers & 93 tests (1,083 checks) |
-| `off-chain/` | Browser-safe MeshJS v2 builders, CLI, 24 Vitest tests & Yaci DevKit E2E |
-| `api-rust/` | Axum 0.8 multisig coordinator (`recipients[]` batch), `/vaults/{id}/agent-simulate`, `/audit/:id`, Web Push & 7 tests |
+| `on-chain/` | Aiken Plutus V3 validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers & 95 tests (1,085 checks) |
+| `off-chain/` | Browser-safe MeshJS v2 builders, CLI, 44 Vitest unit tests & 2 Yaci DevKit E2E suites |
+| `api-rust/` | Axum 0.8 multisig coordinator (`recipients[]` batch), `/vaults/{id}/agent-simulate`, `/audit/:id`, Web Push & 10 tests |
 | `front-react-vite/` | React 19 + Vite 8 PWA Bento dashboard, CIP-30, 3 L1-safe presets, Pre-Flight simulator, Batch Payroll & AI Sandbox |
 | `devnet/` | Yaci DevKit local integration harness |
 | `spec/` · `pitch/` · `FEEDBACK.md` · `DEPLOY.md` | Protocol spec, VC pitch deck PDF, DevEx friction log, and Cloudflare deploy guide |
@@ -145,5 +145,5 @@ Full threat model & test-to-attack matrix: [`SECURITY.md`](SECURITY.md) · Proto
 ## Pre-Existing Code & How AI Was Used
 
 - **Third-party / scaffold:** `cardano-init 0.6.1` scaffold (`db6371f`), `ContractsLibrary v0.2.0` (`Settings`, `Smart Wallet`, `Linear Vesting`), `MeshJS v2.0.1`, `Aiken stdlib` / `fuzz`, React + Vite + Axum.
-- **Built during the hackathon:** Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) & 93 tests, `off-chain/` Citax SDK & E2E, `api-rust/` multisig & AI sandbox API, and `front-react-vite/` PWA.
+- **Built during the hackathon:** Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) & 95 tests, `off-chain/` Citax SDK & E2E, `api-rust/` multisig & AI sandbox API, and `front-react-vite/` PWA.
 - **AI transparency:** Built with Antigravity and Claude Code anchored to `AGENTS.md` and `spec/citax-vault.md`. Every security invariant and L1 constraint was verified by humans against failing/attack tests and live Preprod transactions — details in [`FEEDBACK.md`](FEEDBACK.md).

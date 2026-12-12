@@ -1,0 +1,11 @@
+{
+  // Type-checks the test files too (tsconfig.app.json and tsconfig.worker.json leave them out).
+  // Run with `npm run typecheck:tests`; CI runs it so a test cannot drift from the code it tests.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src", "worker"],
+  "exclude": []
+}

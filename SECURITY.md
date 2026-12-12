@@ -2,7 +2,7 @@
 
 This document summarizes Citax Vault's on-chain security model, the concrete vulnerabilities discovered and fixed during development, the automated test matrix mapping attacks to assertions, and explicit **known limitations / non-guarantees**.
 
-> **Status:** Hackathon / Cardano Preprod deployment. Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) are backed by **93 Aiken tests (1,083 checks)**, **24 off-chain Vitest + Yaci DevKit E2E tests**, and **7 Rust API tests** (124 automated tests total), but have **not** undergone a formal third-party audit. `ContractsLibrary v0.2.0` is an unaudited pre-release preview from IOG. **Do not deploy to Cardano Mainnet without an independent audit.**
+> **Status:** Hackathon / Cardano Preprod deployment. Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) are backed by **95 Aiken tests (1,085 checks)**, **46 off-chain Vitest tests** (including 2 Yaci DevKit E2E suites), **10 Rust API tests** and **23 frontend + Worker tests** (174 automated tests total), but have **not** undergone a formal third-party audit. `ContractsLibrary v0.2.0` is an unaudited pre-release preview from IOG. **Do not deploy to Cardano Mainnet without an independent audit.**
 
 ---
 
@@ -48,7 +48,7 @@ All protocol invariants are specified in [`spec/citax-vault.md`](spec/citax-vaul
 
 ## 4. Test-to-Invariant Coverage Matrix
 
-All **93 Aiken tests (1,083 checks)** run via `just test-on-chain` (`aiken check`); **24 Vitest + Yaci E2E** via `just test-off-chain`; **7 Cargo tests** via `cargo test --locked`.
+All **95 Aiken tests (1,085 checks)** run via `just test-on-chain` (`aiken check`); **44 off-chain Vitest** via `just test-off-chain`, plus the **2 Yaci DevKit E2E suites** via `just test-integration` (both run by `just test`); **10 Cargo tests** via `cargo test --locked`; **23 frontend tests** via `just test-frontend`.
 
 | Security Invariant | Key Automated Tests (`on-chain/`) |
 |---|---|

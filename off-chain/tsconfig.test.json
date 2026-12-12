@@ -1,0 +1,8 @@
+{
+  // Type-checks the test files too (tsconfig.json excludes them from the build).
+  // Run with `npm run typecheck`; CI runs it so a test cannot drift from the API.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "declaration": false, "declarationMap": false },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist"]
+}

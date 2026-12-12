@@ -9,6 +9,7 @@
     "build": "tsc -b && tsc -p tsconfig.worker.json --noEmit && vite build",
     "build:ci": "tsc -b && tsc -p tsconfig.worker.json --noEmit && vite build",
     "lint": "oxlint src worker",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "preview": "vite preview",

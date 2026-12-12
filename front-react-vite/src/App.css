@@ -521,6 +521,8 @@
   transition: border-color 0.14s, background 0.14s;
 }
 .select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
   padding-right: 38px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235B6B88' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
@@ -529,7 +531,7 @@
   background-size: 16px;
 }
 .input::placeholder, .textarea::placeholder { color: var(--muted); opacity: 1; }
-.input:focus, .select:focus, .textarea:focus { border-color: var(--primary); background: var(--surface); }
+.input:focus, .select:focus, .textarea:focus { border-color: var(--primary); background-color: var(--surface); }
 .input.mono, .textarea.mono { font-size: 13px; }
 .textarea { resize: vertical; }
 .amount-input { font-size: 30px; font-weight: 800; letter-spacing: -1px; font-variant-numeric: tabular-nums; }

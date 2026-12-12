@@ -11,6 +11,7 @@ import {
 } from "../lib/pwa";
 import { connectCip30Wallet, listAvailableCip30Wallets } from "../lib/wallet";
 import type { ConnectedWalletSession, InstalledWalletInfo } from "../lib/wallet";
+import { toggleLang, tr, useLang } from "../lib/i18n";
 import { IconBell, IconDownload, IconKey, IconWallet, IconX } from "./Icons";
 
 interface WalletBarProps {
@@ -28,6 +29,7 @@ export function WalletBar({
   installPrompt,
   onInstallApp,
 }: WalletBarProps) {
+  const lang = useLang();
   const [open, setOpen] = useState(false);
   const [wallets] = useState<InstalledWalletInfo[]>(() => listAvailableCip30Wallets());
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermission());
@@ -70,6 +72,17 @@ export function WalletBar({
 
   return (
     <div className="row-wrap" style={{ gap: 6 }}>
+      <button
+        type="button"
+        className="btn btn-sm"
+        style={{ padding: "0 10px", fontWeight: 700, fontSize: 11.5 }}
+        title={tr(lang, "Switch to English", "Cambiar a Español")}
+        aria-label={tr(lang, "Cambiar idioma a Inglés", "Switch language to Spanish")}
+        onClick={toggleLang}
+      >
+        {lang === "en" ? "EN" : "ES"}
+      </button>
+
       {installPrompt && (
         <button
           type="button"
@@ -115,7 +128,7 @@ export function WalletBar({
             onClick={() => setOpen((v) => !v)}
           >
             <IconWallet size={14} />
-            <span>Conectar</span>
+            <span>{tr(lang, "Conectar", "Connect")}</span>
           </button>
         )}
 

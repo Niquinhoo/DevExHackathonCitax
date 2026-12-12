@@ -23,6 +23,7 @@ import {
   type Cip8Attestation,
 } from "../lib/catalystPoa";
 import type { ConnectedWalletSession } from "../lib/wallet";
+import { tr, useLang } from "../lib/i18n";
 import { IconChevronDown, IconCopy, IconDownload, IconExternal, IconShield } from "./Icons";
 
 interface PublicAuditProps {
@@ -44,6 +45,7 @@ export function PublicAudit({
   walletSession,
   onBack,
 }: PublicAuditProps) {
+  const lang = useLang();
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -202,27 +204,33 @@ export function PublicAudit({
     <div className="stack-md">
       <div className="view-header">
         <div>
-          <span className="kicker">Proof-of-Treasury · Solo lectura</span>
+          <span className="kicker">
+            {tr(lang, "Proof-of-Treasury · Solo lectura", "Proof-of-Treasury · Read-only")}
+          </span>
           <h1 className="view-title">{vault.name}</h1>
         </div>
         <div className="row-wrap">
           {onBack && (
             <button type="button" className="btn btn-sm" onClick={onBack}>
-              ← Volver
+              {tr(lang, "← Volver", "← Back")}
             </button>
           )}
           <button
             type="button"
             className="btn btn-sm"
             onClick={handleExportCsv}
-            title="Descargar libro contable CSV (propuestas, nóminas y escrows)"
+            title={tr(
+              lang,
+              "Descargar libro contable CSV (propuestas, nóminas y escrows)",
+              "Download accounting CSV ledger (proposals, payroll streams & escrows)",
+            )}
           >
             <IconDownload size={13} />
-            Exportar CSV
+            {tr(lang, "Exportar CSV", "Export CSV")}
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void copyShareUrl()}>
             <IconCopy size={13} />
-            {copied ? "Link copiado" : "Compartir"}
+            {copied ? tr(lang, "Link copiado", "Link copied") : tr(lang, "Compartir", "Share")}
           </button>
         </div>
       </div>
@@ -230,24 +238,32 @@ export function PublicAudit({
       {/* One container, three figures split by a tone step */}
       <dl className="kpi-strip">
         <div>
-          <dt>Gobernanza</dt>
+          <dt>{tr(lang, "Gobernanza", "Governance")}</dt>
           <dd className="tabular">
-            {vault.threshold} de {vault.members.length}
+            {vault.threshold} {tr(lang, "de", "of")} {vault.members.length}
           </dd>
-          <dd className="kpi-sub">firmas · {vault.network}</dd>
+          <dd className="kpi-sub">
+            {tr(lang, "firmas", "signers")} · {vault.network}
+          </dd>
         </div>
         <div>
-          <dt>Nómina comprometida</dt>
+          <dt>{tr(lang, "Nómina comprometida", "Committed Payroll")}</dt>
           <dd className="tabular">{formatAdaCompact(summary.total_payroll_lovelace)}</dd>
           <dd className="kpi-sub">
-            {summary.active_streams} {summary.active_streams === 1 ? "stream activo" : "streams activos"}
+            {summary.active_streams}{" "}
+            {summary.active_streams === 1
+              ? tr(lang, "stream activo", "active stream")
+              : tr(lang, "streams activos", "active streams")}
           </dd>
         </div>
         <div>
-          <dt>Escrows por hitos</dt>
+          <dt>{tr(lang, "Escrows por hitos", "Milestone Escrows")}</dt>
           <dd className="tabular">{formatAdaCompact(summary.total_escrow_lovelace)}</dd>
           <dd className="kpi-sub">
-            {summary.active_escrows} {summary.active_escrows === 1 ? "hito bloqueado" : "hitos bloqueados"}
+            {summary.active_escrows}{" "}
+            {summary.active_escrows === 1
+              ? tr(lang, "hito bloqueado", "locked milestone")
+              : tr(lang, "hitos bloqueados", "locked milestones")}
           </dd>
         </div>
       </dl>

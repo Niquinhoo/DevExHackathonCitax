@@ -102,6 +102,10 @@ export function PreFlightSimulator({
   async function submit(force: boolean) {
     setError("");
     if (!report.allPassed && !force) return;
+    if (!walletSession) {
+      setError("Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar y proponer on-chain.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -335,14 +339,17 @@ export function PreFlightSimulator({
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={!report.allPassed || submitting}
+            disabled={!report.allPassed || submitting || !walletSession}
+            title={!walletSession ? "Conectá Lace o Eternl en Preprod para firmar on-chain" : undefined}
           >
             <IconSend size={14} />
             {submitting
               ? "Creando..."
-              : vault.threshold > 1
-                ? `Proponer (1/${vault.threshold})`
-                : "Confirmar envío"}
+              : !walletSession
+                ? "Conectá wallet para firmar"
+                : vault.threshold > 1
+                  ? `Proponer (1/${vault.threshold})`
+                  : "Confirmar envío"}
           </button>
         </div>
       </form>

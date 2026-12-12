@@ -481,9 +481,10 @@ export function CreateVault({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={submitting || (!liveBlocker(walletSession) && !inlineBudget.fitsInlineL1)}
+              disabled={submitting || !walletSession || !inlineBudget.fitsInlineL1}
+              title={!walletSession ? "Conectá Lace o Eternl en Preprod para crear una bóveda on-chain" : undefined}
             >
-              {submitting ? "Creando bóveda..." : "Crear bóveda"}
+              {submitting ? "Creando bóveda..." : !walletSession ? "Conectá wallet para crear" : "Crear bóveda"}
             </button>
           </form>
         </div>

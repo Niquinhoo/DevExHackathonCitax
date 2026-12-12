@@ -66,10 +66,13 @@ export function ProposalsInbox({
 
     setBusyId(p.id);
     try {
+      if (!walletSession) {
+        throw new Error("Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar propuestas.");
+      }
       // A proposal built by the off-chain builders holds a real transaction to sign.
       const live = isRealTx(p.tx_cbor);
       const walletIsSigner =
-        walletSession && walletSession.paymentKeyHash.toLowerCase() === signerHash.toLowerCase();
+        walletSession.paymentKeyHash.toLowerCase() === signerHash.toLowerCase();
       if (live && !walletIsSigner) {
         throw new Error(`Conectá la wallet de ${aliasFor(signerHash)} para firmar esta transacción.`);
       }
@@ -81,10 +84,10 @@ export function ProposalsInbox({
           `Esta transacción no requiere tu firma. Firmantes pendientes: ${pending.map(aliasFor).join(", ") || "ninguno"}.`,
         );
       }
-      // Demo proposals carry a placeholder body: record the signature without a wallet.
-      const updatedCbor = walletIsSigner
-        ? await signTxCbor(walletSession.wallet, p.tx_cbor, true)
-        : `${p.tx_cbor}${signerHash.slice(0, 8)}`;
+      if (!live) {
+        throw new Error("Esta propuesta es solo de referencia histórica y no contiene un CBOR firmable.");
+      }
+      const updatedCbor = await signTxCbor(walletSession.wallet, p.tx_cbor, true);
       await onSignProposal(p.id, signerHash, updatedCbor);
       setFeedback({ id: p.id, ok: true, msg: `Firmado por ${aliasFor(signerHash)}.` });
     } catch (err) {
@@ -102,13 +105,14 @@ export function ProposalsInbox({
     setFeedback(null);
     setBusyId(p.id);
     try {
-      // Live failures surface as errors; only demo proposals get a placeholder hash.
       const live = isRealTx(p.tx_cbor);
-      if (live && !walletSession) throw new Error("Conectá una wallet para enviar la transacción.");
-      const txHash =
-        live && walletSession
-          ? await submitSignedTx(walletSession.wallet, p.tx_cbor)
-          : `${Date.now().toString(16).padStart(64, "b").slice(0, 64)}`;
+      if (!walletSession) {
+        throw new Error("Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para enviar la transacción.");
+      }
+      if (!live) {
+        throw new Error("Esta propuesta es de solo lectura y no tiene un CBOR válido para enviar a Cardano.");
+      }
+      const txHash = await submitSignedTx(walletSession.wallet, p.tx_cbor);
       await onSubmitProposal(p.id, txHash);
       // Submitted proposals leave the "open" list; show history so the explorer link stays visible.
       setFilter("all");

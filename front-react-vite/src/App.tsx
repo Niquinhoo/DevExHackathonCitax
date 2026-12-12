@@ -14,6 +14,7 @@ import { ProposalsInbox } from "./components/ProposalsInbox";
 import { PublicAudit } from "./components/PublicAudit";
 import { WalletBar } from "./components/WalletBar";
 import { config } from "./config";
+import { tr, useLang } from "./lib/i18n";
 import {
   apiClient,
   getApiStatus,
@@ -54,6 +55,7 @@ function parseInitialRoute(): { view: ActiveView; auditVaultId: string | null } 
 }
 
 export default function App() {
+  const lang = useLang();
   const initialRoute = parseInitialRoute();
   const [fixtures] = useState(() => buildDemoFixtures());
 
@@ -352,12 +354,19 @@ export default function App() {
     (p) => p.vault_id === activeVault?.id && (p.status === "pending" || p.status === "ready")
   ).length;
 
+  const tabLabel: Record<string, string> = {
+    dashboard: tr(lang, "Inicio", "Home"),
+    proposals: tr(lang, "Firmas", "Signatures"),
+    payroll: tr(lang, "Pagos", "Payments"),
+    vaults: tr(lang, "Bóvedas", "Vaults"),
+  };
+
   const viewTitle: Record<ActiveView, string> = {
-    dashboard: "Resumen de tesorería",
-    proposals: "Bandeja de firmas multisig",
-    payroll: "Nómina Vesting y Escrows",
-    vaults: "Bóvedas y Smart Accounts",
-    audit: "Auditoría pública",
+    dashboard: tr(lang, "Resumen de tesorería", "Treasury Overview"),
+    proposals: tr(lang, "Bandeja de firmas multisig", "Multisig Signatures"),
+    payroll: tr(lang, "Nómina Vesting y Escrows", "Streaming Payroll & Escrows"),
+    vaults: tr(lang, "Bóvedas y Smart Accounts", "Vaults & Smart Accounts"),
+    audit: tr(lang, "Auditoría pública", "Public Audit"),
   };
 
   return (
@@ -383,7 +392,7 @@ export default function App() {
               onClick={() => navigate(id)}
             >
               <Icon size={18} />
-              <span>{label}</span>
+              <span>{tabLabel[id] ?? label}</span>
               {id === "proposals" && pendingForActive > 0 && (
                 <span className="sidebar-badge" aria-label={`${pendingForActive} por firmar`}>
                   {pendingForActive}

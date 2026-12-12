@@ -9,6 +9,7 @@ import {
   type Proposal,
   type Vault,
 } from "../lib/api";
+import { tr, useLang } from "../lib/i18n";
 import { computeVestedPreview, formatAdaCompact, shortHash, statusLabel } from "../lib/citaxProtocol";
 import { fetchAddressBalanceLovelace } from "../lib/provider";
 import {
@@ -69,6 +70,7 @@ export function Dashboard({
   onOpenPayroll,
   walletBar,
 }: DashboardProps) {
+  const lang = useLang();
   const [balancesByAddress, setBalancesByAddress] = useState<
     Record<string, { lovelace: bigint; utxoCount: number } | { error: true }>
   >({});
@@ -408,7 +410,7 @@ export function Dashboard({
           <div className="row-wrap">
             {vaults.length > 1 && (
               <label className="switch-chip">
-                <span>Cambiar bóveda</span>
+                <span>{tr(lang, "Cambiar bóveda", "Switch vault")}</span>
                 <IconChevronDown size={14} />
                 <select
                   aria-label="Cambiar de bóveda"
@@ -552,7 +554,7 @@ export function Dashboard({
 
       <button type="button" className="primary-cta mobile-only-cta" onClick={() => setShowSendSheet(true)}>
         <span className="cta-lead"><IconSend size={20} /></span>
-        Enviar desde la bóveda
+        {tr(lang, "Enviar desde la bóveda", "Send from vault")}
         <span className="cta-trail"><IconChevronRight size={18} /></span>
       </button>
 
@@ -566,15 +568,15 @@ export function Dashboard({
           }}
         >
           <span className="quick-icon"><IconArrowDown size={16} /></span>
-          <span className="quick-label">Depositar</span>
+          <span className="quick-label">{tr(lang, "Depositar", "Deposit")}</span>
         </button>
         <button type="button" className="quick-btn" onClick={onOpenPayroll}>
           <span className="quick-icon"><IconStream size={16} /></span>
-          <span className="quick-label">Nómina</span>
+          <span className="quick-label">{tr(lang, "Nómina", "Payroll")}</span>
         </button>
         <button type="button" className="quick-btn" onClick={onOpenInbox}>
           <span className="quick-icon"><IconPullRequest size={16} /></span>
-          <span className="quick-label">Firmas</span>
+          <span className="quick-label">{tr(lang, "Firmas", "Signatures")}</span>
         </button>
         <button
           type="button"
@@ -585,7 +587,7 @@ export function Dashboard({
           }}
         >
           <span className="quick-icon"><IconShield size={16} /></span>
-          <span className="quick-label">Agente IA</span>
+          <span className="quick-label">{tr(lang, "Agente IA", "AI Agent")}</span>
         </button>
       </div>
 
@@ -616,9 +618,9 @@ export function Dashboard({
       {/* CLEAN RECENT ACTIVITY LIST */}
       <section className="section-card bento-activity-card">
         <div className="section-card-head">
-          <h2 className="section-card-title">Movimientos recientes</h2>
+          <h2 className="section-card-title">{tr(lang, "Movimientos recientes", "Recent activity")}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenPayroll}>
-            Ver todos <IconChevronRight size={15} />
+            {tr(lang, "Ver todos", "View all")} <IconChevronRight size={15} />
           </button>
         </div>
 
@@ -738,7 +740,7 @@ export function Dashboard({
       {/* BENTO ON-CHAIN CARD (Desktop) */}
       <section className="bento-onchain-card" aria-label="Datos on-chain y reglas">
         <div className="bento-onchain-head">
-          <h2 className="bento-panel-title">Datos on-chain y reglas</h2>
+          <h2 className="bento-panel-title">{tr(lang, "Datos on-chain y reglas", "On-chain data & rules")}</h2>
           <span className="pill cobalt">Plutus V3</span>
         </div>
         <div className="stack-sm">

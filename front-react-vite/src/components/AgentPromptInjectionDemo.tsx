@@ -8,6 +8,7 @@ import {
   type ScenarioRunResult,
 } from "../lib/agentAttackDemo";
 import { cardanoscanTxUrl } from "../config";
+import { tr, useLang } from "../lib/i18n";
 import { IconExternal, IconShield } from "./Icons";
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function AgentPromptInjectionDemo({ vault }: Props) {
+  const lang = useLang();
   const scenarios = useMemo(() => buildPromptInjectionScenarios(vault), [vault]);
   const [results, setResults] = useState<Record<string, ScenarioRunResult>>({});
   const [running, setRunning] = useState(false);
@@ -59,12 +61,19 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="row-wrap" style={{ gap: 6, alignItems: "center" }}>
             <IconShield size={14} style={{ color: "var(--primary)" }} />
-            <strong style={{ fontSize: 13 }}>Demo "Prompt-Injection Proof" (L1 vs LLM)</strong>
-            <span className="pill cobalt">3 pasos</span>
+            <strong style={{ fontSize: 13 }}>
+              {tr(lang, 'Demo "Prompt-Injection Proof" (L1 vs LLM)', '"Prompt-Injection Proof" Demo (L1 vs LLM)')}
+            </strong>
+            <span className="pill cobalt">{tr(lang, "3 pasos", "3 steps")}</span>
           </div>
           <p className="field-hint" style={{ marginTop: 4 }}>
-            Un prompt injection puede hackear el cerebro de un LLM, pero nunca las reglas{" "}
-            <span className="mono">withdraw-0</span> en Cardano L1.
+            {tr(
+              lang,
+              "Un prompt injection puede hackear el cerebro de un LLM, pero nunca las reglas ",
+              "Prompt injection can hijack an AI agent's brain, but never Cardano L1 ",
+            )}
+            <span className="mono">withdraw-0</span>
+            {tr(lang, " en Cardano L1.", " guardrails.")}
           </p>
         </div>
         <button
@@ -73,7 +82,9 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
           disabled={running}
           onClick={() => void runFullSequence()}
         >
-          {running ? `Paso ${activeStep ?? 1}/3…` : "Simular secuencia"}
+          {running
+            ? tr(lang, `Paso ${activeStep ?? 1}/3…`, `Step ${activeStep ?? 1}/3…`)
+            : tr(lang, "Simular secuencia", "Run 3-step demo")}
         </button>
       </div>
 
@@ -111,7 +122,9 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
                 <div className="row-wrap" style={{ gap: 6, flexShrink: 0 }}>
                   {run ? (
                     <span className={`pill ${run.response.allowed ? "ok" : "danger"}`}>
-                      {run.response.allowed ? "APROBADO" : "BLOQUEADO EN L1"}
+                      {run.response.allowed
+                        ? tr(lang, "APROBADO", "APPROVED")
+                        : tr(lang, "BLOQUEADO EN L1", "BLOCKED ON L1")}
                     </span>
                   ) : (
                     <button
@@ -120,7 +133,7 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
                       disabled={running || isActive}
                       onClick={() => void runSingle(sc)}
                     >
-                      {isActive ? "…" : "Probar"}
+                      {isActive ? "…" : tr(lang, "Probar", "Test")}
                     </button>
                   )}
                 </div>

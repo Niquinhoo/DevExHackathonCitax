@@ -68,22 +68,22 @@ export function PayrollEscrow({
   const [batchRows, setBatchRows] = useState<
     Array<{ id: string; alias: string; address: string; ada: string }>
   >([
-    { id: "b1", alias: "Alice · Aiken", address: "addr_test1qzalicepayroll001122334455667788", ada: "400" },
-    { id: "b2", alias: "Bob · Backend", address: "addr_test1qzbobpayroll998877665544332211", ada: "350" },
-    { id: "b3", alias: "Carol · Frontend", address: "addr_test1qzcarolpayroll1122334455667788", ada: "300" },
+    { id: "b1", alias: "Alice · Aiken", address: "addr_test1qzalicepayroll001122334455667788", ada: "60" },
+    { id: "b2", alias: "Bob · Backend", address: "addr_test1qzbobpayroll998877665544332211", ada: "50" },
+    { id: "b3", alias: "Carol · Frontend", address: "addr_test1qzcarolpayroll1122334455667788", ada: "40" },
   ]);
 
   // New Payroll
   const [empAlias, setEmpAlias] = useState("Carol · Frontend");
   const [empAddr, setEmpAddr] = useState("addr_test1qzcarolpayroll00112233445566778899");
-  const [empAda, setEmpAda] = useState("1500");
+  const [empAda, setEmpAda] = useState("120");
   const [durationDays, setDurationDays] = useState("30");
 
   // New Escrow
   const [escTitle, setEscTitle] = useState("Hito 2 · Deploy Preprod");
   const [escPayeeAlias, setEscPayeeAlias] = useState("Dev Contractor");
   const [escPayeeAddr, setEscPayeeAddr] = useState("addr_test1qzcontractor9988776655443322");
-  const [escAda, setEscAda] = useState("900");
+  const [escAda, setEscAda] = useState("80");
   const [escDeadlineDays, setEscDeadlineDays] = useState("14");
   const [escHash, setEscHash] = useState(
     "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"

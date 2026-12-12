@@ -56,5 +56,9 @@ vault-deposit name ada: _install
 vault-pay name address ada: _install
     npx tsx src/cli.ts vault-pay {{name}} {{address}} {{ada}}
 
+# Verify compiled blueprint/plutus.json matches deployments/preprod.json & README.md (0 drift).
+check-preprod: build
+    node scripts/check-preprod.mjs
+
 clean:
     @rm -rf node_modules dist

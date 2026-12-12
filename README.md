@@ -4,7 +4,7 @@
 
 **Programmable Multisig Treasury, AI Agent Budget Cards, Atomic Batch Payroll & Milestone Escrow on Cardano.**
 
-[`Protocol Spec`](spec/citax-vault.md) · [`Security & Threat Model`](SECURITY.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
+[`Protocol Spec`](spec/citax-vault.md) · [`Security & Threat Model`](SECURITY.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`90s Demo Video`](pitch/demo-script.md) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
 
 Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 2026) — *"Build DeFi on Cardano"*.
 
@@ -46,6 +46,7 @@ flowchart LR
 | PWA (`citax-front`) | https://citax-front.nicotrib699.workers.dev |
 | API (`citax-api`) | https://citax-api.nicotrib699.workers.dev/health |
 | Chain via Demeter (proxy) | https://citax-front.nicotrib699.workers.dev/chain/epochs/latest |
+| 90s Preprod Demo Video (backup) | [1080p MP4](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4) · [`pitch/demo-script.md`](pitch/demo-script.md) |
 
 Preprod network. The first API call after idle takes a few seconds (container cold start). Deploy steps: [`DEPLOY.md`](DEPLOY.md).
 

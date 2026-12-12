@@ -46,12 +46,16 @@ describe("citaxProtocol — fee & L1 budget math", () => {
     expect(computeProtocolFee(500_000_000n, 0)).toBe(0n);
   });
 
-  it("keeps all 3 default VAULT_PRESETS under the 16 KB Cardano L1 inline limit", () => {
+  it("keeps all 3 default VAULT_PRESETS under the 16 KB Cardano L1 inline limit and safe for pre-eval fees", () => {
     for (const preset of VAULT_PRESETS) {
       const budget = estimateInlineScriptBudget(preset.rules);
       expect(budget.fitsInlineL1).toBe(true);
       expect(budget.extraRulesCount).toBeLessThanOrEqual(2);
       expect(budget.estimatedTxBytes).toBeLessThanOrEqual(16_384);
+      // T-8.4.1 regression: a tight inline fee_cap (< 5 ADA) fails Mesh pre-eval preliminary fee checks.
+      if (preset.rules.fee_cap_lovelace != null) {
+        expect(preset.rules.fee_cap_lovelace).toBeGreaterThanOrEqual(5_000_000);
+      }
     }
   });
 

@@ -55,7 +55,7 @@
     1. `protocol_fee_guard` (`withdraw` + CIP-69 `publish`) — enforces global pause and `0.50%` protocol fee (`1.5 ADA` min-UTxO floor, immutable `5%` hard cap).
     2. `milestone_escrow` (`spend`) — pluggable `Credential` (`payer` / `arbiter`), exact locked-value check, `payee == fee_collector` hardening, and **pause-immune `Refund` escape hatch** after `deadline`.
 - **Verification & Real L1 Engineering (SOLVED LIVE ON PREPROD):**
-  - **150+ automated tests** across all 4 stacks: **95 Aiken tests** (85 unit + 10 property/fuzz = **1,085 checks**, 0 warnings), **32+ off-chain Vitest + Yaci DevKit E2E (positive + negative)**, **10 Rust Cargo tests**, **14 frontend Vitest**, and **0 `oxlint` warnings** in CI.
+  - **177 automated tests** across all 4 stacks: **98 Aiken tests** (88 unit + 10 property/fuzz = **1,088 checks**, 0 warnings, **27/27 non-equivalent mutants killed via `just mutate`**), **46 off-chain Vitest + Yaci DevKit E2E (positive + negative)**, **10 Rust Cargo tests**, **23 frontend + Worker Vitest**, and **0 `oxlint` warnings** in CI.
   - **16 KB L1 Limit → Solved Live with CIP-33 Reference Scripts:** Registering `Smart Wallet` + `protocol_fee_guard` + all 5 rules inline reached `20,013 bytes` (`TX_TOO_LARGE > 16,384 B`). We shipped both an L1-safe inline profile (`<= 2` extra rules = `13,856 B`) **and** full **CIP-33 Reference Scripts** live on Cardano Preprod (`ai-agent-card-full`: all 5 guardrails + `protocol_fee_guard` in **`1,456 B` mint `fd32cd8f` / `1,656 B` spend `aa821ff7`** — **>91% tx size reduction**).
   - **Full Security & DevEx Transparency:** Dedicated [`SECURITY.md`](../SECURITY.md), [`spec/threat-model.md`](../spec/threat-model.md) (`V1–V14`), Spec↔Test matrix (`C1–C20 / R1–R25`), and [`FEEDBACK.md`](../FEEDBACK.md).
 
@@ -97,7 +97,7 @@ Citax Vault requires **zero initial TVL/liquidity bootstrapping** and **zero cus
 ---
 
 ## Slide 7 — Roadmap & Team (30 s)
-- **Dec 2026 (Done — Hackathon):** Full MVP **live on Cardano `preprod` + Cloudflare Workers** (`https://citax-front.nicotrib699.workers.dev`), **20+ confirmed txs (100% redeemers + CIP-33 5-guardrail vault live in `1,656 B` `aa821ff7`)**, **150+ automated tests (95 Aiken / 1,085 checks)**, Mini MCP Server, Prompt-Injection Proof Demo, Catalyst PoA CIP-8, Self-Funding Staking Yield, `SECURITY.md`, `FEEDBACK.md`.
+- **Dec 2026 (Done — Hackathon):** Full MVP **live on Cardano `preprod` + Cloudflare Workers** (`https://citax-front.nicotrib699.workers.dev`), **20+ confirmed txs (100% redeemers + CIP-33 5-guardrail vault live in `1,656 B` `aa821ff7`)**, **177 automated tests (98 Aiken / 1,088 checks + 27/27 mutants killed)**, Mini MCP Server, Prompt-Injection Proof Demo, Catalyst PoA CIP-8, Self-Funding Staking Yield, `SECURITY.md`, `docs/QA.md`, `FEEDBACK.md`.
 - **Q1 2027 (Hardening & Audit):** Independent Aiken audit of `protocol_fee_guard`, `milestone_escrow`, and `ContractsLibrary` modules; native stablecoin (`USDM`/`DJED`) fee support; SPO staking delegation in-app; hardware wallet (Ledger/Trezor) testing.
 - **Q2 2027 (Mainnet & DAO Governance):** Cardano **Mainnet launch** onboarding the first 10 Project Catalyst Fund teams + migrating `ProtocolSettings` admin to **`ContractsLibrary DAO` credential** with on-chain timelock (`applyDelay`).
 

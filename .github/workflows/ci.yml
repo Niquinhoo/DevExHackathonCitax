@@ -153,6 +153,7 @@ jobs:
                 "front-react-vite/.oxlintrc.json",
               ]) JSON.parse(fs.readFileSync(file, "utf8"));
               for (const envExample of [
+                ".env.example",
                 "off-chain/.env.example",
                 "api-rust/.env.example",
                 "front-react-vite/.env.example",
@@ -183,6 +184,9 @@ jobs:
       - name: Phase 2 — Build off-chain package once (blueprint + tsc)
         working-directory: off-chain
         run: npm run build
+
+      - name: Verify Preprod blueprint parity (0 drift)
+        run: node off-chain/scripts/check-preprod.mjs
 
       # The build configs leave test files out, so a test can call an API that no
       # longer exists and still "pass" (any thrown error satisfies rejects.toThrow()).

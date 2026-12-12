@@ -53,7 +53,24 @@ flowchart LR
 | Chain via Demeter (proxy) | https://citax-front.nicotrib699.workers.dev/chain/epochs/latest |
 | 90s Preprod Demo Video (backup) | [1080p MP4](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4) · [`pitch/demo-script.md`](pitch/demo-script.md) |
 
-Preprod network. The first API call after idle takes a few seconds (container cold start). Deploy steps: [`DEPLOY.md`](DEPLOY.md).
+Preprod network — **no API key needed** (our Worker proxies Demeter server-side). The first API call after idle takes a few seconds (container cold start). Deploy steps: [`DEPLOY.md`](DEPLOY.md).
+
+<table>
+  <tr>
+    <td width="72%"><img src="docs/screens/try-tour.png" alt="Citax Vault /try 2-minute interactive Preprod tour (desktop)" /></td>
+    <td width="28%"><img src="docs/screens/mobile-treasury.png" alt="Citax Vault Main Treasury 400 ADA live on Preprod (mobile PWA)" /></td>
+  </tr>
+</table>
+
+### Project Map (5 Pillars)
+
+| Area | Where to look |
+|---|---|
+| **Business & Innovation** | [`pitch/Pitch.pdf`](pitch/Pitch.pdf) (revenue model, Safe/Sablier benchmark, Catalyst demand) · [`pitch/pitch-script.md`](pitch/pitch-script.md) |
+| **Technical Execution** | [`spec/citax-vault.md`](spec/citax-vault.md) · [`docs/tech-decisions.md`](docs/tech-decisions.md) (ADR D-01..D-08) · `just benchmark` |
+| **Completion** | [Live `/try` tour](https://citax-front.nicotrib699.workers.dev/try) · 8 verified Preprod flows below · [`docs/QA.md`](docs/QA.md) (`11/11 PASS`) |
+| **Security** | [`SECURITY.md`](SECURITY.md) · `just attack` (63 `fail_*`) · `just mutate` (`27/27` killed) · CI `check-preprod` (`0 drift`) |
+| **Tooling (`cardano-init` + `ContractsLibrary`)** | First commit `db6371f` · 3 composed primitives (`Settings`, `Smart Wallet`, `Linear Vesting`) + CIP-33 · [`FEEDBACK.md`](FEEDBACK.md) |
 
 ## Preprod Deployment (Live & Verified)
 
@@ -102,7 +119,7 @@ just api        # Runs Rust/Axum multisig & audit API on :8080 (copy api-rust/.e
 just frontend   # Runs React/Vite PWA against preprod on :5173 (copy front-react-vite/.env.example -> .env)
 ```
 
-- Cloud deployment (Cloudflare Workers + Container + Demeter proxy): see [`DEPLOY.md`](DEPLOY.md).
+- Root [`.env.example`](.env.example) documents the `cardano-init` seam; each component (`off-chain/`, `api-rust/`, `front-react-vite/`) also ships its own `.env.example` for custom provider keys. Cloud deployment: [`DEPLOY.md`](DEPLOY.md).
 
 ---
 

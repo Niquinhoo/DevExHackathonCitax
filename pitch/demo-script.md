@@ -26,5 +26,6 @@ Backup recording of the live demo, run on **Cardano Preprod** from the public UR
 ## Recording notes
 
 - OBS, 1920×1080, 30 fps; cut waiting time for confirmations (each takes about 20 s on Preprod).
+- Scenes 4–6 and a read-only tour of every tab can be recorded without a wallet, at several resolutions (720p to 4K, plus a vertical mobile cut): see [`recording/`](recording/README.md). Only scenes 1–3, which sign real transactions, need OBS and the two wallets.
 - If one step fails on Preprod, record it again; do not stage a fake success.
 - Upload the video outside the repo (it is too heavy to commit) and replace the _pending_ line above with the link.

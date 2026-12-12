@@ -17,8 +17,11 @@ time for editing.
 | 7 | Closing shot on the dashboard | scene 6 |
 
 Scenes 1–3 of the demo script **sign real transactions** (create a vault, co-sign a payment, claim a
-stream). They need a person with Lace and Eternl on Preprod and are recorded by hand with OBS, as the demo
-script describes. Edit them together with these clips.
+stream). They can either be recorded by hand with OBS using Lace and Eternl on Preprod, or run
+end-to-end with `npm run record:full` (`record-full.mjs`), which bridges real Preprod test wallets
+from `MNEMONIC` / `off-chain/.env` into standard CIP-30 (`window.cardano.{lace,eternl,nami}`) while
+keeping keys strictly in Node (never in the page or video) and pausing capture during ~20 s Preprod
+block confirmations.
 
 ## Run
 
@@ -27,8 +30,9 @@ Requirements: Node 20+, Google Chrome, `ffmpeg` on `PATH`.
 ```bash
 cd pitch/recording
 npm install
-npm run record                      # 1080p only
+npm run record                      # wallet-free tour (1080p)
 npm run record -- 1080p 4k mobile   # several profiles in one run
+npm run record:full                 # full 6-scene Preprod E2E + 1080p recording (requires Preprod MNEMONIC)
 ```
 
 Output goes to `pitch/recording/out/` (git-ignored; upload the videos outside the repo):

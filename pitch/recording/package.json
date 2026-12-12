@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "record": "node record.mjs"
+    "record": "node record.mjs",
+    "record:full": "node record-full.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.66.0"

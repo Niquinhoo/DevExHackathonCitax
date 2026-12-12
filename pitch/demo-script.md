@@ -4,7 +4,8 @@ Backup recording of the live demo, run on **Cardano Preprod** from the public UR
 
 - **Front:** https://citax-front.nicotrib699.workers.dev
 - **API:** https://citax-api.nicotrib699.workers.dev/health
-- **Video:** _pending: link added after recording (unlisted YouTube or public Drive)_
+- **Video (full, with wallets):** _pending: link added after recording (unlisted YouTube or public Drive)_
+- **Video (wallet-free walkthrough, scenes 4–6):** [1080p](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-1080p.mp4) · [720p](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-720p.mp4) · [poster](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg)
 
 ## Setup (before recording, off camera)
 

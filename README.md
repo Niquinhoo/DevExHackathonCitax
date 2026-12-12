@@ -4,7 +4,7 @@
 
 **Programmable Multisig Treasury, AI Agent Budget Cards, Atomic Batch Payroll & Milestone Escrow on Cardano.**
 
-[`Try Live (/try)`](https://citax-front.nicotrib699.workers.dev/try) · [`Protocol Spec`](spec/citax-vault.md) · [`Architecture Decisions`](docs/tech-decisions.md) · [`Security & Threat Model`](SECURITY.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
+[`Try Live (/try)`](https://citax-front.nicotrib699.workers.dev/try) · [`Protocol Spec`](spec/citax-vault.md) · [`Architecture Decisions`](docs/tech-decisions.md) · [`Security & Threat Model`](SECURITY.md) · [`Live QA`](docs/QA.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
 
 Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 2026) — *"Build DeFi on Cardano"*.
 
@@ -93,8 +93,9 @@ Prerequisites: [`just`](https://just.systems), [Aiken](https://aiken-lang.org) `
 
 ```bash
 just build      # Compiles Aiken -> blueprint/plutus.json, then builds off-chain MeshJS (~1–2 min after npm install)
-just test       # Builds blueprint + 95 Aiken tests + 46 off-chain Vitest (incl. 2 Yaci DevKit E2E suites) (~7 min with devnet)
-just attack     # Runs only the adversarial Aiken test suite (fail_* double-satisfaction, fee bypass, CIP-69, pause)
+just test       # Builds blueprint + 98 Aiken tests + 46 off-chain Vitest (incl. 2 Yaci DevKit E2E suites) (~7 min with devnet)
+just attack     # Runs only the adversarial Aiken test suite (63 fail_* double-satisfaction, fee bypass, CIP-69, pause)
+just mutate     # Runs Aiken mutation testing in an isolated sandbox (27/27 non-equivalent mutants killed, 100%)
 just benchmark  # Prints Plutus V3 script sizes & L1 16 KB inline vs CIP-33 tx budget table
 just -f off-chain/Justfile check-preprod  # Verifies 0 drift between blueprint/plutus.json and Preprod addresses
 just api        # Runs Rust/Axum multisig & audit API on :8080 (copy api-rust/.env.example -> .env)
@@ -120,7 +121,7 @@ just frontend   # Runs React/Vite PWA against preprod on :5173 (copy front-react
 
 ## Security & Verification
 
-**174 automated tests** across all 4 stacks (CI green in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)): **95 Aiken tests** (85 unit + 10 property/fuzz = **1,085 checks**, 0 warnings), **46 off-chain Vitest** (44 unit + 2 Yaci DevKit E2E suites: the full flow and an adversarial suite), **10 Rust Cargo tests**, **23 frontend + Worker Vitest**, and **0 `oxlint` warnings**. CI also type-checks every test file.
+**177 automated tests** across all 4 stacks (CI green in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)): **98 Aiken tests** (88 unit + 10 property/fuzz = **1,088 checks**, 0 warnings, **27/27 non-equivalent mutants killed via `just mutate`**), **46 off-chain Vitest** (44 unit + 2 Yaci DevKit E2E suites: the full flow and an adversarial suite), **10 Rust Cargo tests**, **23 frontend + Worker Vitest**, and **0 `oxlint` warnings**. Live deployment QA log: [`docs/QA.md`](docs/QA.md) (`11/11 PASS`). CI also type-checks every test file.
 
 - **Anti-Double-Satisfaction:** Tagged `FeeTag` and `EscrowPayoutTag` inline datums bound to exact vault token / spent `OutputReference` (including `payee == fee_collector` hardening).
 - **Authenticated Settings & Fee Ceiling:** `settings_policy` and `settings_token_name` are compile-time parameters; `fee_bps` has an immutable `<= 500` (5%) hard cap.

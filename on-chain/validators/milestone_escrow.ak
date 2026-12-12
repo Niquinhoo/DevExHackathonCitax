@@ -981,3 +981,23 @@ test fail_approve_vault_fee_tag_cannot_satisfy_escrow_fee() fail {
       |> with_protocol_settings(default_protocol_settings(False, 50))
   run_escrow(sample_datum(test_payer_cred()), Approve, own_ref, tx)
 }
+
+test fail_approve_zero_net_payout_when_fee_equals_amount() fail {
+  // Mutation test guard (M18): when amount_lovelace == min_fee (expected_payout == 0), Approve must fail
+  // even if payee receives a tagged dust output and fee_collector receives the full fee.
+  let own_ref = mock_output_reference(0)
+  let datum =
+    EscrowDatum { ..sample_datum(test_payer_cred()), amount_lovelace: 1_500_000 }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [mock_escrow_input(own_ref, 1_500_000)],
+      extra_signatories: [test_payer_vkh],
+      outputs: [
+        mock_tagged_output(test_payee_addr(), 1, tag_of(own_ref)),
+        mock_tagged_output(test_fee_collector_addr(), 1_500_000, tag_of(own_ref)),
+      ],
+    }
+      |> with_protocol_settings(default_protocol_settings(False, 50))
+  run_escrow(datum, Approve, own_ref, tx)
+}

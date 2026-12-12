@@ -127,3 +127,9 @@ test fuzz_is_after_or_at_strictly_checks_lower_bound(
     !is_after_or_at(between(deadline - offset - 1, deadline + offset + 1000), deadline)
   valid_after && invalid_spanning
 }
+
+test unit_compute_fee_enforces_min_fee_floor() {
+  // Small outflow (10 ADA * 50 bps = 0.05 ADA) must clamp up to min_fee_lovelace (1.5 ADA).
+  let s = fuzz_settings(50, 1_500_000)
+  compute_fee(10_000_000, s) == 1_500_000
+}

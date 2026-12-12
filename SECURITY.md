@@ -2,7 +2,7 @@
 
 This document summarizes Citax Vault's on-chain security model, the concrete vulnerabilities discovered and fixed during development, the automated test matrix mapping attacks to assertions, and explicit **known limitations / non-guarantees**.
 
-> **Status:** Hackathon / Cardano Preprod deployment. Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) are backed by **95 Aiken tests (1,085 checks)**, **46 off-chain Vitest tests** (including 2 Yaci DevKit E2E suites), **10 Rust API tests** and **23 frontend + Worker tests** (174 automated tests total), but have **not** undergone a formal third-party audit. `ContractsLibrary v0.2.0` is an unaudited pre-release preview from IOG. **Do not deploy to Cardano Mainnet without an independent audit.**
+> **Status:** Hackathon / Cardano Preprod deployment. Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) are backed by **98 Aiken tests (1,088 checks)**, **27/27 non-equivalent mutants killed (`just mutate`)**, **46 off-chain Vitest tests** (including 2 Yaci DevKit E2E suites), **10 Rust API tests** and **23 frontend + Worker tests** (177 automated tests total), but have **not** undergone a formal third-party audit. `ContractsLibrary v0.2.0` is an unaudited pre-release preview from IOG. **Do not deploy to Cardano Mainnet without an independent audit.**
 
 ---
 
@@ -48,7 +48,7 @@ All protocol invariants are specified in [`spec/citax-vault.md`](spec/citax-vaul
 
 ## 4. Test-to-Invariant Coverage Matrix
 
-All **95 Aiken tests (1,085 checks)** run via `just test-on-chain` (`aiken check`); **44 off-chain Vitest** via `just test-off-chain`, plus the **2 Yaci DevKit E2E suites** via `just test-integration` (both run by `just test`); **10 Cargo tests** via `cargo test --locked`; **23 frontend tests** via `just test-frontend`.
+All **98 Aiken tests (1,088 checks)** run via `just test-on-chain` (`aiken check`); **63 adversarial `fail_*` tests** run standalone via `just attack`; **44 off-chain Vitest** via `just test-off-chain`, plus the **2 Yaci DevKit E2E suites** via `just test-integration` (both run by `just test`); **10 Cargo tests** via `cargo test --locked`; **23 frontend tests** via `just test-frontend`.
 
 | Security Invariant | Key Automated Tests (`on-chain/`) |
 |---|---|
@@ -72,3 +72,13 @@ We document these explicitly so auditors and operators understand the exact trus
 4. **Unaudited Upstream Library (`ContractsLibrary v0.2.0`):** `Settings`, `Smart Wallet`, and `Linear Vesting` come from IOG's pre-release `contracts-library` preview.
 5. **Single-UTxO Vault Contention & Inline Script Size:** Concurrent spends from the same vault UTxO contend in the same block (standard eUTxO behavior; operators batch up to 25 recipients in 1 tx). Inline vaults are capped at `MAX_INLINE_EXTRA_RULES = 2` (`<= 14.5 KB`) until CIP-33 reference scripts ship in v1.1.
 6. **Off-Chain Coordinator (`api-rust`) Is Untrusted:** `api-rust` stores unsigned/partially-signed CBOR proposals and metadata for UX convenience only; it holds **zero private keys** and cannot forge signatures or bypass on-chain validators. Every co-signer verifies outputs in their CIP-30 wallet before signing.
+
+---
+
+## 6. Automated Mutation Testing (`just mutate`)
+
+To verify that every on-chain security invariant is actively enforced by tests (not merely covered by happy-path assertions), [`on-chain/scripts/mutate.py`](on-chain/scripts/mutate.py) runs **28 targeted mutations** across `protocol_settings.ak`, `protocol_fee_guard.ak`, and `milestone_escrow.ak` inside an isolated temporary sandbox (workspace `.ak` files and `blueprint/plutus.json` are never touched).
+
+- **Result:** **27/27 non-equivalent mutants killed (100.0%)** + **1 equivalent defense-in-depth mutant** (`M14`: `expect datum.amount_lovelace > 0` in `milestone_escrow.ak`, already guaranteed by `expected_payout = amount - fee; expect expected_payout > 0`).
+- **Real test gaps caught & closed:** Running mutation testing initially uncovered 3 surviving mutants (`M01` negative `fee_bps` when `min_fee` was paid, `M05` `min_fee_lovelace` floor in `compute_fee`, and `M18` `expected_payout == 0` when `amount == min_fee`). Three dedicated tests were added without altering validator logic (`node off-chain/scripts/check-preprod.mjs`: **7/7 OK, 0 drift**).
+- **Reproduce:** `just mutate` (runs in ~90s across 4 parallel sandboxes).

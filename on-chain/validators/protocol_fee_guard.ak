@@ -625,3 +625,11 @@ test fail_spend_escrow_payout_tag_cannot_satisfy_vault_fee() fail {
       |> with_protocol_settings(default_protocol_settings(False, 50))
   run_withdraw(tx)
 }
+
+test fail_spend_negative_fee_bps_even_when_min_fee_paid() fail {
+  // Mutation test guard (M01): even if min_fee_lovelace is paid, negative fee_bps must fail Settings validation.
+  let tx =
+    spend_tx(1_000_000_000, 900_000_000, 1_500_000, own_tag())
+      |> with_protocol_settings(default_protocol_settings(False, -50))
+  run_withdraw(tx)
+}

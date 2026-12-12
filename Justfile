@@ -87,6 +87,11 @@ attack:
     @echo '{{BOLD + CYAN}}▶ security · adversarial attack suite (Aiken fail_*){{NORMAL}}'
     cd on-chain && aiken check -m fail_
 
+# Run Aiken mutation testing in an isolated sandbox (0 workspace mutations, 0 Preprod hash drift).
+mutate:
+    @echo '{{BOLD + CYAN}}▶ security · Aiken mutation testing (28 invariants){{NORMAL}}'
+    just -f on-chain/Justfile mutate
+
 # Print Plutus V3 script sizes & Cardano L1 16 KB inline vs CIP-33 benchmark table.
 benchmark: build
     @echo '{{BOLD + CYAN}}▶ benchmark · Cardano L1 script & CIP-33 tx sizes{{NORMAL}}'

@@ -15,6 +15,9 @@ build:
 test:
     @aiken check
 
+mutate:
+    @python3 -u scripts/mutate.py
+
 clean:
     @rm -rf build/
     @rm -f plutus.json

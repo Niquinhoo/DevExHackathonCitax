@@ -35,7 +35,7 @@ export const VAULT_PRESETS: VaultPreset[] = [
     kicker: "Dominio 3 · Multisig & Treasury",
     name: "Startup Treasury (2-de-3)",
     tagline:
-      "Bóveda compartida M-de-N con firmas parciales coordinadas, tope de fee y protocolo fee guard on-chain.",
+      "Bóveda compartida M-de-N con firmas parciales coordinadas, límite por tx y protocol fee guard on-chain.",
     kind: "treasury",
     defaultThreshold: 2,
     defaultMembers: [
@@ -45,11 +45,10 @@ export const VAULT_PRESETS: VaultPreset[] = [
     ],
     rules: {
       per_tx_limit_lovelace: 25_000_000_000, // 25,000 ADA
-      fee_cap_lovelace: 2_500_000, // 2.5 ADA tx fee cap
       protocol_fee_bps: DEFAULT_PROTOCOL_FEE_BPS,
       allow_list: [],
     },
-    activeScripts: ["smart_wallet", "lovelace_spending_limit", "fee_cap", "protocol_fee_guard"],
+    activeScripts: ["smart_wallet", "lovelace_spending_limit", "protocol_fee_guard"],
   },
   {
     id: "catalyst-milestone",

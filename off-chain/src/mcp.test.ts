@@ -5,13 +5,13 @@ describe("Citax Vault Mini MCP Server (stdio JSON-RPC)", () => {
   it("responds to initialize and lists the 3 agent tools", () => {
     const init = handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize" });
     expect(init?.error).toBeUndefined();
-    expect((init?.result as { serverInfo: { name: string } }).serverInfo.name).toBe(
+    expect((init!.result as { serverInfo: { name: string } }).serverInfo.name).toBe(
       "citax-vault-mcp",
     );
 
     const list = handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(list?.error).toBeUndefined();
-    const tools = (list?.result as { tools: typeof MCP_TOOLS }).tools;
+    const tools = (list!.result as { tools: typeof MCP_TOOLS }).tools;
     expect(tools.map((t) => t.name)).toEqual([
       "get_vault_status",
       "check_agent_guardrails",

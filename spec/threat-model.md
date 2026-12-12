@@ -1,6 +1,6 @@
 # Citax Vault — Internal Red-Team & eUTxO Threat Model
 
-> Security audit matrix mapping every known Cardano eUTxO attack vector against **Citax Vault** (`protocol_fee_guard.ak`, `milestone_escrow.ak`, `protocol_settings.ak`, `ContractsLibrary v0.2.0`, `off-chain/`, and `api-rust/`) to its exact defense and automated test coverage (**95 Aiken tests / 1,085 checks**, **31 off-chain Vitest**, **10 Rust Cargo tests**, **14 frontend Vitest**).
+> Security audit matrix mapping every known Cardano eUTxO attack vector against **Citax Vault** (`protocol_fee_guard.ak`, `milestone_escrow.ak`, `protocol_settings.ak`, `ContractsLibrary v0.2.0`, `off-chain/`, and `api-rust/`) to its exact defense and automated test coverage (**95 Aiken tests / 1,085 checks**, **46 off-chain Vitest**, **10 Rust Cargo tests**, **23 frontend + Worker Vitest**).
 >
 > Companion documents: [`spec/citax-vault.md`](./citax-vault.md) · [`SECURITY.md`](../SECURITY.md)
 

@@ -286,7 +286,7 @@ L1 and L2 are **fixed** (Approve requires the exact locked value; amount checks 
 
 ### 6.1 Spec ↔ Test Traceability Matrix (`C1–C20` Accepted / `R1–R25` Rejected)
 
-Every protocol guarantee is traced below to automated tests across **93 Aiken tests (1,083 checks)** and **28 off-chain Vitest tests**. Companion red-team analysis: [`spec/threat-model.md`](./threat-model.md) (`V1–V14`).
+Every protocol guarantee is traced below to automated tests across **95 Aiken tests (1,085 checks)** and **46 off-chain Vitest tests** (2 of them Yaci DevKit E2E suites). Companion red-team analysis: [`spec/threat-model.md`](./threat-model.md) (`V1–V14`).
 
 #### Required Accepted Paths (`C1–C20` — Must Pass)
 

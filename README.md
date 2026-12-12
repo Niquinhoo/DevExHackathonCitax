@@ -4,9 +4,13 @@
 
 **Programmable Multisig Treasury, AI Agent Budget Cards, Atomic Batch Payroll & Milestone Escrow on Cardano.**
 
-[`Protocol Spec`](spec/citax-vault.md) · [`Security & Threat Model`](SECURITY.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`90s Demo Video`](pitch/demo-script.md) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
+[`Try Live (/try)`](https://citax-front.nicotrib699.workers.dev/try) · [`Protocol Spec`](spec/citax-vault.md) · [`Architecture Decisions`](docs/tech-decisions.md) · [`Security & Threat Model`](SECURITY.md) · [`Pitch PDF`](pitch/Pitch.pdf) · [`DevEx Feedback`](FEEDBACK.md) · [`Cloudflare Deploy`](DEPLOY.md)
 
 Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 2026) — *"Build DeFi on Cardano"*.
+
+[![Watch 90s Preprod Demo — 3 Wallets, 2-of-3 Multisig, AI Agent Guardrails & Escrow](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg)](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4)
+
+> **90-second live Preprod walkthrough** (click poster to play 1080p MP4) — or open the **[2-minute interactive tour (`/try`)](https://citax-front.nicotrib699.workers.dev/try)** in your browser without a wallet.
 
 ---
 
@@ -43,6 +47,7 @@ flowchart LR
 
 | Worker | URL |
 |---|---|
+| Interactive 2-min Tour (`/try`) | https://citax-front.nicotrib699.workers.dev/try |
 | PWA (`citax-front`) | https://citax-front.nicotrib699.workers.dev |
 | API (`citax-api`) | https://citax-api.nicotrib699.workers.dev/health |
 | Chain via Demeter (proxy) | https://citax-front.nicotrib699.workers.dev/chain/epochs/latest |
@@ -89,6 +94,9 @@ Prerequisites: [`just`](https://just.systems), [Aiken](https://aiken-lang.org) `
 ```bash
 just build      # Compiles Aiken -> blueprint/plutus.json, then builds off-chain MeshJS (~1–2 min after npm install)
 just test       # Builds blueprint + 95 Aiken tests + 46 off-chain Vitest (incl. 2 Yaci DevKit E2E suites) (~7 min with devnet)
+just attack     # Runs only the adversarial Aiken test suite (fail_* double-satisfaction, fee bypass, CIP-69, pause)
+just benchmark  # Prints Plutus V3 script sizes & L1 16 KB inline vs CIP-33 tx budget table
+just -f off-chain/Justfile check-preprod  # Verifies 0 drift between blueprint/plutus.json and Preprod addresses
 just api        # Runs Rust/Axum multisig & audit API on :8080 (copy api-rust/.env.example -> .env)
 just frontend   # Runs React/Vite PWA against preprod on :5173 (copy front-react-vite/.env.example -> .env)
 ```

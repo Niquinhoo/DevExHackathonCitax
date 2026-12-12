@@ -82,6 +82,16 @@ build: build-on-chain build-off-chain
 test: build-on-chain test-on-chain test-off-chain test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All protocol tests passed  {{NORMAL}}'
 
+# Run adversarial on-chain rejection tests (fail_* in Aiken).
+attack:
+    @echo '{{BOLD + CYAN}}▶ security · adversarial attack suite (Aiken fail_*){{NORMAL}}'
+    cd on-chain && aiken check -m fail_
+
+# Print Plutus V3 script sizes & Cardano L1 16 KB inline vs CIP-33 benchmark table.
+benchmark: build
+    @echo '{{BOLD + CYAN}}▶ benchmark · Cardano L1 script & CIP-33 tx sizes{{NORMAL}}'
+    node off-chain/scripts/benchmark.mjs
+
 # Full 4-stack verification (on-chain + off-chain + api-rust + front-react-vite + devnet).
 check-all: build-on-chain test-on-chain build-off-chain test-off-chain test-api build-frontend lint-frontend test-frontend test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  Full 4-stack check passed  {{NORMAL}}'

@@ -11,8 +11,8 @@ End-to-end verification log against the live public deployment and Cardano Prepr
 | Public Proof-of-Treasury | `https://citax-front.nicotrib699.workers.dev/audit/main-treasury` | `HTTP 200` |
 | Demeter Chain Proxy | `https://citax-front.nicotrib699.workers.dev/chain/epochs/latest` | `HTTP 200` (`epoch: 331`, server-side auth) |
 | Multisig & Audit API (`api-rust`) | `https://citax-api.nicotrib699.workers.dev/health` | `HTTP 200` (`vaults_count: 2`, `proposals_count: 2`, `streams_count: 2`, `escrows_count: 3`) |
-| 90s Full Preprod Demo Video (R2) | `https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4` | `HTTP 200` |
-| Video Poster (R2) | `https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg` | `HTTP 200` |
+| 90s Pitch & Preprod Demo Video (YouTube) | `https://www.youtube.com/watch?v=6KrDKj1Baro` | `HTTP 200` |
+| Video Thumbnail (YouTube) | `https://img.youtube.com/vi/6KrDKj1Baro/maxresdefault.jpg` | `HTTP 200` |
 | Blueprint ↔ Preprod Drift Check | `node off-chain/scripts/check-preprod.mjs` | `7/7 OK (0 drift)` |
 
 ---
@@ -47,6 +47,6 @@ Executed on **2026-12-12** against production Workers and Cardano Preprod:
 | 8 | Adversarial On-Chain Suite | `just attack` (`aiken check -m fail_`) | **PASS** (`61/61 checks, 0 errors`) |
 | 9 | L1 Size & CIP-33 Benchmark | `just benchmark` (`22,710 B` inline vs `1,656 B` CIP-33 live Preprod `aa821ff7`, `-91.7%`) | **PASS** |
 | 10 | Full Preprod Tx Proofs | 8 live lifecycle flows (2-of-3 batch spend, AI Agent spend, CIP-33 5-rule spend, Vesting claim, Escrow approve, Pause-immune Refund) confirmed on Cardanoscan | **PASS** (see [`README.md`](../README.md#verified-live-demo-transactions)) |
-| 11 | 90s Preprod Demo Media (R2) | 1080p MP4 and poster JPEG served directly over HTTPS | **PASS** (`HTTP 200`) |
+| 11 | 90s Pitch & Preprod Demo Video (YouTube) | Live 1:30 video & `maxresdefault.jpg` thumbnail served over HTTPS | **PASS** (`HTTP 200`) |
 
 **Verdict: 11/11 PASS.**

@@ -6,11 +6,11 @@
 
 Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 2026) — *"Build DeFi on Cardano"*.
 
-[![Watch 90s Preprod Demo — 3 Wallets, 2-of-3 Multisig, AI Agent Guardrails & Escrow](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg)](https://www.youtube.com/watch?v=6KrDKj1Baro)
+[![Watch 90s Pitch & Preprod Demo — Citax Vault](https://img.youtube.com/vi/6KrDKj1Baro/maxresdefault.jpg)](https://www.youtube.com/watch?v=6KrDKj1Baro)
 
 | Try it in 2 minutes | Link |
 |---|---|
-| 90s live Preprod demo video | [YouTube (1:30)](https://www.youtube.com/watch?v=6KrDKj1Baro) · [1080p MP4 backup](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4) · [`pitch/demo-script.md`](pitch/demo-script.md) |
+| 90s Pitch & Preprod demo video | [YouTube (1:30)](https://www.youtube.com/watch?v=6KrDKj1Baro) |
 | Interactive tour, no wallet or API key (`/try`) | https://citax-front.nicotrib699.workers.dev/try |
 | PWA (`citax-front`) | https://citax-front.nicotrib699.workers.dev |
 | API (`citax-api`) | https://citax-api.nicotrib699.workers.dev/health |

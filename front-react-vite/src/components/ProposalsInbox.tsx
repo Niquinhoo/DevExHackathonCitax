@@ -77,29 +77,45 @@ export function ProposalsInbox({
     setBusyId(p.id);
     try {
       if (!walletSession) {
-        throw new Error("Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar propuestas.");
+        throw new Error(tr(lang, "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar propuestas.", "Connect a Preprod CIP-30 wallet (Lace / Eternl) to sign proposals."));
       }
       // A proposal built by the off-chain builders holds a real transaction to sign.
       const live = isRealTx(p.tx_cbor);
       const walletIsSigner =
         walletSession.paymentKeyHash.toLowerCase() === signerHash.toLowerCase();
       if (live && !walletIsSigner) {
-        throw new Error(`Conectá la wallet de ${aliasFor(signerHash)} para firmar esta transacción.`);
+        throw new Error(
+          tr(
+            lang,
+            `Conectá la wallet de ${aliasFor(signerHash)} para firmar esta transacción.`,
+            `Connect ${aliasFor(signerHash)}'s wallet to sign this transaction.`,
+          ),
+        );
       }
       // The builder fixed which members sign; another member's signature would not count.
       const required = live ? requiredSigners(p.tx_cbor) : [];
       if (live && !required.includes(signerHash.toLowerCase())) {
         const pending = required.filter((k) => !p.signed_by.some((s) => s.toLowerCase() === k));
         throw new Error(
-          `Esta transacción no requiere tu firma. Firmantes pendientes: ${pending.map(aliasFor).join(", ") || "ninguno"}.`,
+          tr(
+            lang,
+            `Esta transacción no requiere tu firma. Firmantes pendientes: ${pending.map(aliasFor).join(", ") || "ninguno"}.`,
+            `This transaction does not require your signature. Pending signers: ${pending.map(aliasFor).join(", ") || "none"}.`,
+          ),
         );
       }
       if (!live) {
-        throw new Error("Esta propuesta es solo de referencia histórica y no contiene un CBOR firmable.");
+        throw new Error(
+          tr(
+            lang,
+            "Esta propuesta es solo de referencia histórica y no contiene un CBOR firmable.",
+            "This proposal is a historical reference only and has no signable CBOR.",
+          ),
+        );
       }
       const updatedCbor = await signTxCbor(walletSession.wallet, p.tx_cbor, true);
       await onSignProposal(p.id, signerHash, updatedCbor);
-      setFeedback({ id: p.id, ok: true, msg: `Firmado por ${aliasFor(signerHash)}.` });
+      setFeedback({ id: p.id, ok: true, msg: `${tr(lang, "Firmado por", "Signed by")} ${aliasFor(signerHash)}.` });
     } catch (err) {
       setFeedback({
         id: p.id,
@@ -117,16 +133,22 @@ export function ProposalsInbox({
     try {
       const live = isRealTx(p.tx_cbor);
       if (!walletSession) {
-        throw new Error("Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para enviar la transacción.");
+        throw new Error(tr(lang, "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para enviar la transacción.", "Connect a Preprod CIP-30 wallet (Lace / Eternl) to submit the transaction."));
       }
       if (!live) {
-        throw new Error("Esta propuesta es de solo lectura y no tiene un CBOR válido para enviar a Cardano.");
+        throw new Error(
+          tr(
+            lang,
+            "Esta propuesta es de solo lectura y no tiene un CBOR válido para enviar a Cardano.",
+            "This proposal is read-only and has no valid CBOR to submit to Cardano.",
+          ),
+        );
       }
       const txHash = await submitSignedTx(walletSession.wallet, p.tx_cbor);
       await onSubmitProposal(p.id, txHash);
       // Submitted proposals leave the "open" list; show history so the explorer link stays visible.
       setFilter("all");
-      setFeedback({ id: p.id, ok: true, msg: "Transacción enviada a Cardano." });
+      setFeedback({ id: p.id, ok: true, msg: tr(lang, "Transacción enviada a Cardano.", "Transaction submitted to Cardano.") });
     } catch (err) {
       setFeedback({
         id: p.id,
@@ -219,13 +241,14 @@ export function ProposalsInbox({
                     }}
                   >
                     <strong style={{ display: "block", marginBottom: 4 }}>
-                      Desglose atómico · {p.recipients.length} destinatarios (1 sola firma)
+                      {tr(lang, "Desglose atómico", "Atomic breakdown")} · {p.recipients.length}{" "}
+                      {tr(lang, "destinatarios (1 sola firma)", "recipients (1 signature)")}
                     </strong>
                     <div className="stack-xs" style={{ display: "grid", gap: 4 }}>
                       {p.recipients.map((r, idx) => (
                         <div key={`${p.id}-r-${idx}`} className="row-between">
                           <span>
-                            {r.alias || `Destinatario #${idx + 1}`}{" "}
+                            {r.alias || `${tr(lang, "Destinatario", "Recipient")} #${idx + 1}`}{" "}
                             <code className="mono" style={{ fontSize: 11 }}>
                               {shortHash(r.address, 8, 6)}
                             </code>
@@ -291,10 +314,10 @@ export function ProposalsInbox({
                       >
                         <IconKey size={13} />
                         {busyId === p.id
-                          ? "Firmando..."
+                          ? tr(lang, "Firmando...", "Signing...")
                           : walletSession
-                            ? "Firmar"
-                            : `Firmar (${aliasFor(nextSigner)})`}
+                            ? tr(lang, "Firmar", "Sign")
+                            : `${tr(lang, "Firmar", "Sign")} (${aliasFor(nextSigner)})`}
                       </button>
                     )}
 
@@ -306,7 +329,7 @@ export function ProposalsInbox({
                         onClick={() => void handleSubmitOnChain(p)}
                       >
                         <IconExternal size={13} />
-                        {busyId === p.id ? "Enviando..." : "Enviar a Cardano"}
+                        {busyId === p.id ? tr(lang, "Enviando...", "Submitting...") : tr(lang, "Enviar a Cardano", "Submit to Cardano")}
                       </button>
                     )}
                   </div>
@@ -314,7 +337,7 @@ export function ProposalsInbox({
 
                 <details className="tech-details">
                   <summary>
-                    <span>Ver detalle técnico (CBOR)</span>
+                    <span>{tr(lang, "Ver detalle técnico (CBOR)", "View technical details (CBOR)")}</span>
                     <IconChevronDown size={13} />
                   </summary>
                   <div className="tech-details-body">

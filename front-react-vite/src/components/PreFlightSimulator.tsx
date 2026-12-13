@@ -71,17 +71,17 @@ export function PreFlightSimulator({
 
   const poisoningWarning = useMemo(() => {
     const known: KnownAddressEntry[] = [
-      { label: `Bóveda (${vault.name})`, address: vault.wallet_address },
+      { label: `${tr(lang, "Bóveda", "Vault")} (${vault.name})`, address: vault.wallet_address },
       ...(vault.rules.allow_list ?? []).map((addr, idx) => ({
         label: `Allowlist #${idx + 1}`,
         address: addr,
       })),
     ];
     if (walletSession?.changeAddress) {
-      known.push({ label: `Tu wallet (${walletSession.name})`, address: walletSession.changeAddress });
+      known.push({ label: `${tr(lang, "Tu wallet", "Your wallet")} (${walletSession.name})`, address: walletSession.changeAddress });
     }
     return detectAddressPoisoning(recipient, known);
-  }, [recipient, vault.name, vault.wallet_address, vault.rules.allow_list, walletSession]);
+  }, [recipient, vault.name, vault.wallet_address, vault.rules.allow_list, walletSession, lang]);
 
   useEffect(() => {
     const deployment = mode.live ? getVaultDeployment(vault.id) : null;
@@ -94,12 +94,14 @@ export function PreFlightSimulator({
         if (lastSpendUntilMs) setMinutesSinceLast(Math.max(0, Math.floor((Date.now() - lastSpendUntilMs) / 60_000)));
       })
       .catch((err: unknown) => {
-        if (active) setError(`No se pudo leer el estado on-chain de la bóveda: ${errorMessage(err)}`);
+        if (active) setError(
+            `${tr(lang, "No se pudo leer el estado on-chain de la bóveda", "Could not read the vault on-chain state")}: ${errorMessage(err)}`,
+          );
       });
     return () => {
       active = false;
     };
-  }, [mode.live, vault.id]);
+  }, [mode.live, vault.id, lang]);
 
   // `force` skips the Pre-Flight verdict (live attack demo): the off-chain builder and the
   // on-chain withdraw-0 rules must then reject the spend themselves.
@@ -107,7 +109,13 @@ export function PreFlightSimulator({
     setError("");
     if (!report.allPassed && !force) return;
     if (!walletSession) {
-      setError("Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar y proponer on-chain.");
+      setError(
+        tr(
+          lang,
+          "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar y proponer on-chain.",
+          "Connect a Preprod CIP-30 wallet (Lace / Eternl) to sign and propose on-chain.",
+        ),
+      );
       return;
     }
 
@@ -117,7 +125,13 @@ export function PreFlightSimulator({
       const deployment = getVaultDeployment(vault.id);
       const canGoLive = walletSession && deployment && !liveBlocker(walletSession);
       if (canGoLive && kind !== "spend") {
-        throw new Error("En modo real, la nómina y el escrow se crean desde la pestaña Pagos (bloquean fondos en su contrato).");
+        throw new Error(
+          tr(
+            lang,
+            "En modo real, la nómina y el escrow se crean desde la pestaña Pagos (bloquean fondos en su contrato).",
+            "In live mode, payroll and escrow are created from the Payments tab (they lock funds in their own contract).",
+          ),
+        );
       }
       // Live: a real vault spend from the off-chain builder, signed by the proposer.
       const live =
@@ -129,14 +143,14 @@ export function PreFlightSimulator({
           : null;
       await onCreateProposal(vault.id, {
         kind,
-        description: description.trim() || "Transferencia desde bóveda",
+        description: description.trim() || tr(lang, "Transferencia desde bóveda", "Transfer from vault"),
         recipient: recipient.trim(),
         amount_lovelace: Number(report.amountLovelace),
         fee_lovelace: Number(live?.fee ?? report.protocolFeeLovelace),
         // Demo: a placeholder body; it is never submitted (no vault deployment here).
         tx_cbor: live?.txCbor ?? `84a40081825820${Date.now().toString(16).padStart(64, "0").slice(0, 64)}0001`,
         signer_key_hash: signer,
-        created_by: walletSession?.name ?? vault.members[0]?.alias ?? "Operador",
+        created_by: walletSession?.name ?? vault.members[0]?.alias ?? tr(lang, "Operador", "Operator"),
       });
       onClose();
     } catch (err) {
@@ -156,7 +170,7 @@ export function PreFlightSimulator({
       className="sheet-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Enviar fondos"
+      aria-label={tr(lang, "Enviar fondos", "Send funds")}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -234,12 +248,18 @@ export function PreFlightSimulator({
             <div className="note-box danger" role="alert" style={{ marginTop: 6 }}>
               <div className="row-wrap" style={{ gap: 6, fontWeight: 600 }}>
                 <IconShield size={14} />
-                Posible address poisoning detectado
+                {tr(lang, "Posible address poisoning detectado", "Possible address poisoning detected")}
               </div>
               <div style={{ marginTop: 4, fontSize: 12 }}>
-                Esta dirección comparte prefijo ({poisoningWarning.sharedPrefix} chars) y sufijo (
-                {poisoningWarning.sharedSuffix} chars) con <strong>{poisoningWarning.matchedLabel}</strong> (
-                <span className="mono">{shortHash(poisoningWarning.matchedAddress, 14, 6)}</span>), pero difiere en el medio. Verificá cada carácter antes de firmar.
+                {tr(lang, "Esta dirección comparte prefijo", "This address shares its prefix")} ({poisoningWarning.sharedPrefix}{" "}
+                chars) {tr(lang, "y sufijo", "and suffix")} ({poisoningWarning.sharedSuffix} chars){" "}
+                {tr(lang, "con", "with")} <strong>{poisoningWarning.matchedLabel}</strong> (
+                <span className="mono">{shortHash(poisoningWarning.matchedAddress, 14, 6)}</span>),{" "}
+                {tr(
+                  lang,
+                  "pero difiere en el medio. Verificá cada carácter antes de firmar.",
+                  "but differs in the middle. Check every character before signing.",
+                )}
               </div>
             </div>
           )}

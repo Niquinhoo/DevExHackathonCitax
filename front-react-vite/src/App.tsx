@@ -223,8 +223,8 @@ export default function App() {
     }
 
     void showVaultNotification(
-      "Nueva aprobación multisig",
-      `${created.description} (${formatAdaCompact(created.amount_lovelace)}) · ${created.signed_by.length}/${created.threshold} firmas.`
+      tr(lang, "Nueva aprobación multisig", "New multisig approval"),
+      `${created.description} (${formatAdaCompact(created.amount_lovelace)}) · ${created.signed_by.length}/${created.threshold} ${tr(lang, "firmas", "signatures")}.`
     );
   }
 
@@ -382,7 +382,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className="desktop-sidebar" aria-label="Navegación principal">
+      <aside className="desktop-sidebar" aria-label={tr(lang, "Navegación principal", "Main navigation")}>
         <button type="button" className="sidebar-brand" onClick={() => navigate("dashboard")}>
           <span className="brand-mark">
             <IconVault size={16} />
@@ -405,7 +405,7 @@ export default function App() {
               <Icon size={18} />
               <span>{tabLabel[id] ?? label}</span>
               {id === "proposals" && pendingForActive > 0 && (
-                <span className="sidebar-badge" aria-label={`${pendingForActive} por firmar`}>
+                <span className="sidebar-badge" aria-label={`${pendingForActive} ${tr(lang, "por firmar", "to sign")}`}>
                   {pendingForActive}
                 </span>
               )}
@@ -468,7 +468,7 @@ export default function App() {
             <span className={`status-dot ${apiStatus === "waking" ? "primary" : "ok"}`} />
             <span>
               {apiStatus === "waking"
-                ? "Conectando con la API..."
+                ? tr(lang, "Conectando con la API...", "Connecting to API...")
                 : `Cardano ${config.network} · PWA`}
             </span>
           </div>
@@ -593,7 +593,7 @@ export default function App() {
         </main>
       </div>
 
-      <nav className="mobile-nav" aria-label="Navegación principal">
+      <nav className="mobile-nav" aria-label={tr(lang, "Navegación principal", "Main navigation")}>
         {TABS.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -607,7 +607,7 @@ export default function App() {
             </span>
             <span>{tabLabel[id] ?? label}</span>
             {id === "proposals" && pendingForActive > 0 && (
-              <span className="mobile-badge" aria-label={`${pendingForActive} por firmar`}>
+              <span className="mobile-badge" aria-label={`${pendingForActive} ${tr(lang, "por firmar", "to sign")}`}>
                 {pendingForActive}
               </span>
             )}

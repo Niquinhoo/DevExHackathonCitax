@@ -192,9 +192,9 @@ export function CreateVault({
     <div className="stack-md">
       <div className="view-header">
         <div>
-          <h1 className="view-title">Mis bóvedas</h1>
+          <h1 className="view-title">{tr(lang, "Mis bóvedas", "My vaults")}</h1>
           <span className="field-hint">
-            Cambiá de cuenta o creá una nueva desde un preset en 1 clic
+            {tr(lang, "Cambiá de cuenta o creá una nueva desde un preset en 1 clic", "Switch account or create a new one from a preset in 1 click")}
           </span>
         </div>
       </div>
@@ -266,8 +266,8 @@ export function CreateVault({
                   ? tr(lang, "Multisig M-de-N", "Multisig M-of-N")
                   : tr(lang, "Smart Card 1-de-1", "Smart Card 1-of-1")}
               </span>
-              <strong style={{ fontSize: 15 }}>{item.name}</strong>
-              <span className="field-hint">{item.tagline}</span>
+              <strong style={{ fontSize: 15 }}>{tr(lang, item.name, item.nameEn)}</strong>
+              <span className="field-hint">{tr(lang, item.tagline, item.taglineEn)}</span>
               <span
                 style={{
                   marginTop: "auto",
@@ -302,14 +302,14 @@ export function CreateVault({
           <form className="sheet-card" onSubmit={handleSubmit}>
             <div className="row-between">
               <div>
-                <span className="kicker">{preset.kicker}</span>
-                <h2>{preset.name}</h2>
+                <span className="kicker">{tr(lang, preset.kicker, preset.kickerEn)}</span>
+                <h2>{tr(lang, preset.name, preset.nameEn)}</h2>
               </div>
               <button
                 type="button"
                 className="icon-circle-btn"
                 onClick={() => setPreset(null)}
-                aria-label="Cerrar"
+                aria-label={tr(lang, "Cerrar", "Close")}
               >
                 <IconX size={14} />
               </button>
@@ -327,7 +327,9 @@ export function CreateVault({
                 />
               </div>
               <div className="field">
-                <label htmlFor="vTh">Quórum (M de {members.length})</label>
+                <label htmlFor="vTh">
+                  {tr(lang, "Quórum (M de", "Quorum (M of")} {members.length})
+                </label>
                 <input
                   id="vTh"
                   type="number"
@@ -350,7 +352,7 @@ export function CreateVault({
                   onClick={() =>
                     setMembers((prev) => [
                       ...prev,
-                      { alias: `Firmante ${prev.length + 1}`, role: "signer", key_hash: liveReady ? "" : randomHex(56) },
+                      { alias: `${tr(lang, "Firmante", "Signer")} ${prev.length + 1}`, role: "signer", key_hash: liveReady ? "" : randomHex(56) },
                     ])
                   }
                 >
@@ -371,7 +373,7 @@ export function CreateVault({
                     className="input mono"
                     style={{ fontSize: 11.5 }}
                     value={m.key_hash}
-                    placeholder="Key hash o dirección addr_test1…"
+                    placeholder={tr(lang, "Key hash o dirección addr_test1…", "Key hash or addr_test1… address")}
                     required={liveReady}
                     onChange={(e) => updateMember(idx, { key_hash: e.target.value })}
                   />
@@ -382,7 +384,7 @@ export function CreateVault({
             <details className="tech-details">
               <summary>
                 <span className="row-wrap" style={{ gap: 8 }}>
-                  <span>Límites y guardrails on-chain</span>
+                  <span>{tr(lang, "Límites y guardrails on-chain", "On-chain limits & guardrails")}</span>
                   <span className={`pill ${inlineBudget.fitsInlineL1 ? "ok" : "danger"}`}>
                     {(inlineBudget.estimatedTxBytes / 1024).toFixed(1)} / 16 KB L1
                   </span>
@@ -392,7 +394,7 @@ export function CreateVault({
               <div className="tech-details-body">
                 <div className="grid-2">
                   <div className="field">
-                    <label htmlFor="pTx">Tope por tx (ADA)</label>
+                    <label htmlFor="pTx">{tr(lang, "Tope por tx (ADA)", "Per-tx cap (ADA)")}</label>
                     <input
                       id="pTx"
                       type="number"
@@ -404,7 +406,8 @@ export function CreateVault({
                   </div>
                   <div className="field">
                     <label htmlFor="pPer">
-                      Tope cada {Math.round(periodMs / DAY_MS)} {periodMs === DAY_MS ? "día" : "días"} (ADA)
+                      {tr(lang, "Tope cada", "Cap every")} {Math.round(periodMs / DAY_MS)}{" "}
+                      {periodMs === DAY_MS ? tr(lang, "día", "day") : tr(lang, "días", "days")} (ADA)
                     </label>
                     <input
                       id="pPer"
@@ -418,7 +421,7 @@ export function CreateVault({
                 </div>
                 <div className="grid-2">
                   <div className="field">
-                    <label htmlFor="pCool">Cooldown (minutos)</label>
+                    <label htmlFor="pCool">{tr(lang, "Cooldown (minutos)", "Cooldown (minutes)")}</label>
                     <input
                       id="pCool"
                       type="number"
@@ -429,7 +432,7 @@ export function CreateVault({
                     />
                   </div>
                   <div className="field">
-                    <label htmlFor="pFeeCap">Tope fee de red (ADA)</label>
+                    <label htmlFor="pFeeCap">{tr(lang, "Tope fee de red (ADA)", "Network fee cap (ADA)")}</label>
                     <input
                       id="pFeeCap"
                       type="number"
@@ -442,7 +445,7 @@ export function CreateVault({
                   </div>
                 </div>
                 <div className="field">
-                  <label htmlFor="pAllow">Allowlist (1 dirección por línea)</label>
+                  <label htmlFor="pAllow">{tr(lang, "Allowlist (1 dirección por línea)", "Allowlist (1 address per line)")}</label>
                   <textarea
                     id="pAllow"
                     className="textarea mono"
@@ -452,7 +455,11 @@ export function CreateVault({
                   />
                   {liveReady && typedAllowList.length > 0 && (
                     <span className="field-hint">
-                      Se agrega tu dirección: el cambio de cada transacción también debe estar en la allowlist.
+                      {tr(
+                        lang,
+                        "Se agrega tu dirección: el cambio de cada transacción también debe estar en la allowlist.",
+                        "Your address is added: each transaction's change output must also be in the allowlist.",
+                      )}
                     </span>
                   )}
                 </div>
@@ -462,7 +469,7 @@ export function CreateVault({
             {preset.kind === "treasury" && (
               <details className="tech-details">
                 <summary>
-                  <span>Calculadora Self-Funding Staked Treasury (~3% APY)</span>
+                  <span>{tr(lang, "Calculadora Self-Funding Staked Treasury (~3% APY)", "Self-Funding Staked Treasury calculator (~3% APY)")}</span>
                   <IconChevronDown size={14} />
                 </summary>
                 <div className="tech-details-body">
@@ -473,16 +480,21 @@ export function CreateVault({
 
             {!inlineBudget.fitsInlineL1 && (
               <div className="note-box danger">
-                Seleccionaste {inlineBudget.extraRulesCount} guardrails adicionales (~
-                {(inlineBudget.estimatedTxBytes / 1024).toFixed(1)} KB). Cardano L1 admite hasta{" "}
-                {MAX_INLINE_EXTRA_GUARDRAILS} guardrails inline + protocol_fee_guard (16 KB máx. sin
-                CIP-33). Dejá vacíos los demás campos para crear on-chain.
+                {tr(
+                  lang,
+                  `Seleccionaste ${inlineBudget.extraRulesCount} guardrails adicionales (~${(inlineBudget.estimatedTxBytes / 1024).toFixed(1)} KB). Cardano L1 admite hasta ${MAX_INLINE_EXTRA_GUARDRAILS} guardrails inline + protocol_fee_guard (16 KB máx. sin CIP-33). Dejá vacíos los demás campos para crear on-chain.`,
+                  `You selected ${inlineBudget.extraRulesCount} extra guardrails (~${(inlineBudget.estimatedTxBytes / 1024).toFixed(1)} KB). Cardano L1 allows up to ${MAX_INLINE_EXTRA_GUARDRAILS} inline guardrails + protocol_fee_guard (16 KB max without CIP-33). Leave the other fields empty to create on-chain.`,
+                )}
               </div>
             )}
             <p className={`mode-line${liveBlocker(walletSession) ? "" : " live"}`}>
               {liveBlocker(walletSession)
-                ? `Modo demo: ${liveBlocker(walletSession)}`
-                : "Se crea on-chain en dos transacciones: configuración de firmantes y bóveda."}
+                ? `${tr(lang, "Modo demo", "Demo mode")}: ${liveBlocker(walletSession)}`
+                : tr(
+                    lang,
+                    "Se crea on-chain en dos transacciones: configuración de firmantes y bóveda.",
+                    "Created on-chain in two transactions: signer configuration and vault.",
+                  )}
             </p>
             {step && <div className="note-box">{step}</div>}
             {error && <div className="note-box danger">{error}</div>}
@@ -491,9 +503,17 @@ export function CreateVault({
               type="submit"
               className="btn btn-primary"
               disabled={submitting || !walletSession || !inlineBudget.fitsInlineL1}
-              title={!walletSession ? "Conectá Lace o Eternl en Preprod para crear una bóveda on-chain" : undefined}
+              title={
+                !walletSession
+                  ? tr(lang, "Conectá Lace o Eternl en Preprod para crear una bóveda on-chain", "Connect Lace or Eternl on Preprod to create a vault on-chain")
+                  : undefined
+              }
             >
-              {submitting ? "Creando bóveda..." : !walletSession ? "Conectá wallet para crear" : "Crear bóveda"}
+              {submitting
+                ? tr(lang, "Creando bóveda...", "Creating vault...")
+                : !walletSession
+                  ? tr(lang, "Conectá wallet para crear", "Connect wallet to create")
+                  : tr(lang, "Crear bóveda", "Create vault")}
             </button>
           </form>
         </div>

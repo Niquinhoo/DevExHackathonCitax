@@ -122,7 +122,7 @@ export function Dashboard({
       setProtocol({ paused: next });
       setPauseNote({
         ok: true,
-        msg: `${next ? "Protocolo pausado" : "Protocolo reanudado"}: ${shortHash(txHash, 10, 6)}.`,
+        msg: `${next ? tr(lang, "Protocolo pausado", "Protocol paused") : tr(lang, "Protocolo reanudado", "Protocol resumed")}: ${shortHash(txHash, 10, 6)}.`,
       });
     } catch (err) {
       setPauseNote({ ok: false, msg: errorMessage(err) });
@@ -213,16 +213,28 @@ export function Dashboard({
     if (!Number.isFinite(amount) || amount <= 0) return;
     const deployment = getVaultDeployment(vault.id);
     if (!walletSession || !deployment || liveBlocker(walletSession)) {
-      setDepositNote(`Enviá ${amount.toLocaleString("en-US")} tADA a la dirección de arriba desde cualquier wallet.`);
+      setDepositNote(
+        tr(
+          lang,
+          `Enviá ${amount.toLocaleString("en-US")} tADA a la dirección de arriba desde cualquier wallet.`,
+          `Send ${amount.toLocaleString("en-US")} tADA to the address above from any wallet.`,
+        ),
+      );
       return;
     }
     setDepositing(true);
-    setDepositNote("Firmá el depósito en tu wallet…");
+    setDepositNote(tr(lang, "Firmá el depósito en tu wallet…", "Sign the deposit in your wallet…"));
     try {
       const txHash = await liveDeposit(walletSession, deployment, BigInt(Math.round(amount * 1_000_000)));
-      setDepositNote(`Depósito enviado: ${shortHash(txHash, 10, 6)}. El saldo se actualiza al confirmarse.`);
+      setDepositNote(
+        tr(
+          lang,
+          `Depósito enviado: ${shortHash(txHash, 10, 6)}. El saldo se actualiza al confirmarse.`,
+          `Deposit submitted: ${shortHash(txHash, 10, 6)}. Balance updates once confirmed.`,
+        ),
+      );
     } catch (err) {
-      setDepositNote(`No se pudo depositar: ${errorMessage(err)}`);
+      setDepositNote(`${tr(lang, "No se pudo depositar", "Deposit failed")}: ${errorMessage(err)}`);
     } finally {
       setDepositing(false);
     }
@@ -250,8 +262,8 @@ export function Dashboard({
           rule: "lovelace_spending_limit",
           passed: ok,
           detail: ok
-            ? `Outflow ${outflow} < tope ${vault.rules.per_tx_limit_lovelace} lovelace`
-            : `Bloqueado on-chain: outflow ${outflow} >= tope ${vault.rules.per_tx_limit_lovelace} lovelace`,
+            ? `Outflow ${outflow} < ${tr(lang, "tope", "cap")} ${vault.rules.per_tx_limit_lovelace} lovelace`
+            : `${tr(lang, "Bloqueado on-chain", "Blocked on-chain")}: outflow ${outflow} >= ${tr(lang, "tope", "cap")} ${vault.rules.per_tx_limit_lovelace} lovelace`,
         });
       }
       if (vault.rules.cooldown_ms) {
@@ -260,8 +272,12 @@ export function Dashboard({
           rule: "spending_window",
           passed: ok,
           detail: ok
-            ? `Cooldown de ${vault.rules.cooldown_ms} ms cumplido`
-            : `Bloqueado on-chain: ventana anti-loop (${vault.rules.cooldown_ms} ms) activa`,
+            ? tr(lang, `Cooldown de ${vault.rules.cooldown_ms} ms cumplido`, `Cooldown of ${vault.rules.cooldown_ms} ms satisfied`)
+            : tr(
+                lang,
+                `Bloqueado on-chain: ventana anti-loop (${vault.rules.cooldown_ms} ms) activa`,
+                `Blocked on-chain: anti-loop window (${vault.rules.cooldown_ms} ms) active`,
+              ),
         });
       }
       if (vault.rules.allow_list && vault.rules.allow_list.length > 0) {
@@ -270,14 +286,14 @@ export function Dashboard({
           rule: "full_recipient_allow_list",
           passed: ok,
           detail: ok
-            ? "Proveedor aprobado en allowlist"
-            : "Bloqueado on-chain: destinatario fuera de allowlist",
+            ? tr(lang, "Proveedor aprobado en allowlist", "Vendor approved in allowlist")
+            : tr(lang, "Bloqueado on-chain: destinatario fuera de allowlist", "Blocked on-chain: recipient not in allowlist"),
         });
       }
       checks.push({
         rule: "protocol_fee_guard",
         passed: bps <= 500,
-        detail: `Fee ${bps} bps -> ${fee} lovelace con FeeTag`,
+        detail: `Fee ${bps} bps -> ${fee} lovelace ${tr(lang, "con", "with")} FeeTag`,
       });
       const allowed = checks.every((c) => c.passed);
       const countLabel = checks.length === 1 ? "1 guardrail on-chain" : `${checks.length} guardrails on-chain`;
@@ -285,8 +301,8 @@ export function Dashboard({
         vault_id: vault.id,
         allowed,
         summary: allowed
-          ? `Pago de agente IA APROBADO por ${countLabel}.`
-          : `Pago de agente IA BLOQUEADO on-chain por: ${checks.filter((c) => !c.passed).map((c) => c.rule).join(", ")}`,
+          ? tr(lang, `Pago de agente IA APROBADO por ${countLabel}.`, `AI agent payment APPROVED by ${countLabel}.`)
+          : `${tr(lang, "Pago de agente IA BLOQUEADO on-chain por", "AI agent payment BLOCKED on-chain by")}: ${checks.filter((c) => !c.passed).map((c) => c.rule).join(", ")}`,
         requested_lovelace: amountLovelace,
         protocol_fee_lovelace: fee,
         total_outflow_lovelace: outflow,
@@ -346,12 +362,14 @@ export function Dashboard({
           >
             <IconShield size={13} />
             {pauseBusy
-              ? "Aplicando en Settings…"
+              ? tr(lang, "Aplicando en Settings…", "Applying in Settings…")
               : protocol.paused
-                ? "Reanudar protocolo"
-                : "Pausa de emergencia"}
+                ? tr(lang, "Reanudar protocolo", "Resume protocol")
+                : tr(lang, "Pausa de emergencia", "Emergency pause")}
           </button>
-          <span className="field-hint">Congela todos los gastos de bóvedas vía ProtocolSettings.</span>
+          <span className="field-hint">
+            {tr(lang, "Congela todos los gastos de bóvedas vía ProtocolSettings.", "Freezes all vault spending via ProtocolSettings.")}
+          </span>
         </div>
       )}
       {pauseNote && <div className={`note-box ${pauseNote.ok ? "ok" : "danger"}`}>{pauseNote.msg}</div>}
@@ -415,7 +433,7 @@ export function Dashboard({
                 <span>{tr(lang, "Cambiar bóveda", "Switch vault")}</span>
                 <IconChevronDown size={14} />
                 <select
-                  aria-label="Cambiar de bóveda"
+                  aria-label={tr(lang, "Cambiar de bóveda", "Switch vault")}
                   value={vault.id}
                   onChange={(e) => onSelectVault(e.target.value)}
                 >
@@ -432,8 +450,8 @@ export function Dashboard({
               className="icon-circle-btn"
               onClick={() => void refreshOnChainBalance()}
               disabled={loadingBalance}
-              aria-label="Actualizar saldo on-chain"
-              title="Actualizar saldo on-chain"
+              aria-label={tr(lang, "Actualizar saldo on-chain", "Refresh on-chain balance")}
+              title={tr(lang, "Actualizar saldo on-chain", "Refresh on-chain balance")}
             >
               <IconRefresh size={16} />
             </button>
@@ -523,7 +541,7 @@ export function Dashboard({
               <span>
                 {tr(lang, "Coordinación", "Coordination")} {vault.threshold}{" "}
                 {tr(lang, "de", "of")} {vault.members.length}
-                {pendingProposals.length > 0 ? ` · ${pendingProposals.length} pend.` : ""}
+                {pendingProposals.length > 0 ? ` · ${pendingProposals.length} ${tr(lang, "pend.", "pending")}` : ""}
               </span>
             </div>
           </div>
@@ -541,7 +559,7 @@ export function Dashboard({
             <span className="bento-link-icon"><IconShield size={16} /></span>
             <div>
               <strong>AI Agent Card Sandbox</strong>
-              <span>Probar guardrails on-chain</span>
+              <span>{tr(lang, "Probar guardrails on-chain", "Test on-chain guardrails")}</span>
             </div>
           </div>
           <IconChevronRight size={16} className="bento-link-arrow" />
@@ -551,7 +569,7 @@ export function Dashboard({
             <span className="bento-link-icon"><IconAudit size={16} /></span>
             <div>
               <strong>Portal Proof-of-Treasury</strong>
-              <span>Link público /audit</span>
+              <span>{tr(lang, "Link público /audit", "Public /audit link")}</span>
             </div>
           </div>
           <IconChevronRight size={16} className="bento-link-arrow" />
@@ -608,11 +626,15 @@ export function Dashboard({
             <div className="row-text">
               <span className="row-title">
                 {pendingProposals.length === 1
-                  ? "1 aprobación pendiente"
-                  : `${pendingProposals.length} aprobaciones pendientes`}
+                  ? tr(lang, "1 aprobación pendiente", "1 pending approval")
+                  : tr(
+                      lang,
+                      `${pendingProposals.length} aprobaciones pendientes`,
+                      `${pendingProposals.length} pending approvals`,
+                    )}
               </span>
               <span className="row-sub">
-                Revisá y firmá propuestas multisig de {vault.name}
+                {tr(lang, "Revisá y firmá propuestas multisig de", "Review and sign multisig proposals for")} {vault.name}
               </span>
             </div>
           </div>
@@ -633,7 +655,9 @@ export function Dashboard({
 
         {vaultProposals.length === 0 && vaultStreams.length === 0 && vaultEscrows.length === 0 ? (
           <div className="list-row">
-            <span className="row-sub">Todavía no hay movimientos en esta bóveda.</span>
+            <span className="row-sub">
+              {tr(lang, "Todavía no hay movimientos en esta bóveda.", "No activity in this vault yet.")}
+            </span>
           </div>
         ) : (
           <>
@@ -655,7 +679,7 @@ export function Dashboard({
                   <div className="row-text">
                     <span className="row-title">{p.description}</span>
                     <span className="row-sub">
-                      Firmas {p.signed_by.length}/{p.threshold} · {statusLabel(p.kind)}
+                      {tr(lang, "Firmas", "Signatures")} {p.signed_by.length}/{p.threshold} · {statusLabel(p.kind)}
                     </span>
                   </div>
                 </div>
@@ -688,7 +712,7 @@ export function Dashboard({
                     <div className="row-text">
                       <span className="row-title">{s.beneficiary_alias}</span>
                       <span className="row-sub">
-                        Nómina Vesting · {v.progressPct.toFixed(0)}% devengado
+                        {tr(lang, "Nómina Vesting", "Vesting payroll")} · {v.progressPct.toFixed(0)}% {tr(lang, "devengado", "vested")}
                       </span>
                     </div>
                   </div>
@@ -735,7 +759,7 @@ export function Dashboard({
         <summary>
           <span className="row-wrap" style={{ gap: 6 }}>
             <IconShield size={14} />
-            Reglas de seguridad y datos on-chain
+            {tr(lang, "Reglas de seguridad y datos on-chain", "Security rules & on-chain data")}
           </span>
           <IconChevronDown size={14} />
         </summary>
@@ -745,7 +769,7 @@ export function Dashboard({
       </details>
 
       {/* BENTO ON-CHAIN CARD (Desktop) */}
-      <section className="bento-onchain-card" aria-label="Datos on-chain y reglas">
+      <section className="bento-onchain-card" aria-label={tr(lang, "Datos on-chain y reglas", "On-chain data & rules")}>
         <div className="bento-onchain-head">
           <h2 className="bento-panel-title">{tr(lang, "Datos on-chain y reglas", "On-chain data & rules")}</h2>
           <span className="pill cobalt">Plutus V3</span>
@@ -774,19 +798,21 @@ export function Dashboard({
           className="sheet-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Depositar ADA"
+          aria-label={tr(lang, "Depositar ADA", "Deposit ADA")}
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowDepositSheet(false);
           }}
         >
           <form className="sheet-card" onSubmit={(e) => void handleDepositSubmit(e)}>
             <div className="row-between">
-              <h2>Depositar en {vault.name}</h2>
+              <h2>
+                {tr(lang, "Depositar en", "Deposit to")} {vault.name}
+              </h2>
               <button
                 type="button"
                 className="icon-circle-btn"
                 onClick={() => setShowDepositSheet(false)}
-                aria-label="Cerrar"
+                aria-label={tr(lang, "Cerrar", "Close")}
               >
                 <IconX size={14} />
               </button>
@@ -794,21 +820,23 @@ export function Dashboard({
 
             <div className="code-panel">
               <div className="code-head">
-                <span>Dirección de bóveda ({vault.network})</span>
+                <span>
+                  {tr(lang, "Dirección de bóveda", "Vault address")} ({vault.network})
+                </span>
                 <button
                   type="button"
                   className="btn btn-sm"
                   style={{ padding: "2px 8px", fontSize: 11 }}
                   onClick={() => void copyAddress()}
                 >
-                  <IconCopy size={11} /> {copiedAddr ? "Copiada" : "Copiar"}
+                  <IconCopy size={11} /> {copiedAddr ? tr(lang, "Copiada", "Copied") : tr(lang, "Copiar", "Copy")}
                 </button>
               </div>
               <div className="code-body">{vault.wallet_address}</div>
             </div>
 
             <div className="field">
-              <label htmlFor="depAda">Monto a depositar (ADA)</label>
+              <label htmlFor="depAda">{tr(lang, "Monto a depositar (ADA)", "Amount to deposit (ADA)")}</label>
               <input
                 id="depAda"
                 type="number"
@@ -827,7 +855,7 @@ export function Dashboard({
             {depositNote && <div className="note-box">{depositNote}</div>}
 
             <div className="row-between" style={{ gap: 12 }}>
-              <span className="field-hint">Preserva el NFT y las reglas activas.</span>
+              <span className="field-hint">{tr(lang, "Preserva el NFT y las reglas activas.", "Keeps the NFT and active rules intact.")}</span>
               <button
                 type="submit"
                 className="btn btn-primary"
@@ -835,7 +863,7 @@ export function Dashboard({
                 disabled={depositing}
               >
                 <IconArrowDown size={14} />
-                {depositing ? "Firmando…" : "Depositar"}
+                {depositing ? tr(lang, "Firmando…", "Signing…") : tr(lang, "Depositar", "Deposit")}
               </button>
             </div>
           </form>
@@ -848,7 +876,7 @@ export function Dashboard({
           className="sheet-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Simulador de Agente IA"
+          aria-label={tr(lang, "Simulador de Agente IA", "AI Agent simulator")}
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowAgentSheet(false);
           }}
@@ -858,14 +886,15 @@ export function Dashboard({
               <div>
                 <h2>AI Agent Card · Sandbox</h2>
                 <span className="field-hint">
-                  Probá los guardrails on-chain de {vault.name} frente a pagos autónomos o ataques.
+                  {tr(lang, "Probá los guardrails on-chain de", "Test the on-chain guardrails of")} {vault.name}{" "}
+                  {tr(lang, "frente a pagos autónomos o ataques.", "against autonomous payments or attacks.")}
                 </span>
               </div>
               <button
                 type="button"
                 className="icon-circle-btn"
                 onClick={() => setShowAgentSheet(false)}
-                aria-label="Cerrar"
+                aria-label={tr(lang, "Cerrar", "Close")}
               >
                 <IconX size={14} />
               </button>
@@ -874,8 +903,12 @@ export function Dashboard({
             {!hasAgentGuardrails && (
               <div className="note-box" style={{ display: "grid", gap: 8 }}>
                 <span>
-                  <strong>{vault.name}</strong> es una Tesorería M-de-N (protegida por quórum{" "}
-                  {vault.threshold}-de-{vault.members.length}, sin límites de tarjeta de agente IA).
+                  <strong>{vault.name}</strong>{" "}
+                  {tr(
+                    lang,
+                    `es una Tesorería M-de-N (protegida por quórum ${vault.threshold}-de-${vault.members.length}, sin límites de tarjeta de agente IA).`,
+                    `is an M-of-N Treasury (protected by a ${vault.threshold}-of-${vault.members.length} quorum, no AI agent card limits).`,
+                  )}
                 </span>
                 {smartAccountVault && smartAccountVault.id !== vault.id && (
                   <button
@@ -887,7 +920,7 @@ export function Dashboard({
                       setAgentSimResult(null);
                     }}
                   >
-                    Cambiar a {smartAccountVault.name}
+                    {tr(lang, "Cambiar a", "Switch to")} {smartAccountVault.name}
                   </button>
                 )}
               </div>
@@ -908,7 +941,7 @@ export function Dashboard({
                   void runAgentSimulation(safeAddr, 10, false);
                 }}
               >
-                Simular pago válido (10 ADA)
+                {tr(lang, "Simular pago válido (10 ADA)", "Simulate valid payment (10 ADA)")}
               </button>
               <button
                 type="button"
@@ -922,13 +955,13 @@ export function Dashboard({
                   void runAgentSimulation(badAddr, 800, true);
                 }}
               >
-                Simular ataque / loop (800 ADA)
+                {tr(lang, "Simular ataque / loop (800 ADA)", "Simulate attack / loop (800 ADA)")}
               </button>
             </div>
 
             <div className="grid-2">
               <div className="field">
-                <label htmlFor="agAddr">Proveedor destino</label>
+                <label htmlFor="agAddr">{tr(lang, "Proveedor destino", "Recipient vendor")}</label>
                 <input
                   id="agAddr"
                   className="input mono"
@@ -938,7 +971,7 @@ export function Dashboard({
                 />
               </div>
               <div className="field">
-                <label htmlFor="agAda">Monto (ADA)</label>
+                <label htmlFor="agAda">{tr(lang, "Monto (ADA)", "Amount (ADA)")}</label>
                 <input
                   id="agAda"
                   type="number"
@@ -957,7 +990,9 @@ export function Dashboard({
               disabled={agentSimBusy}
               onClick={() => void runAgentSimulation(agentAddr, Number(agentAda) || 1, agentCooldownTest)}
             >
-              {agentSimBusy ? "Evaluando reglas…" : "Evaluar contra guardrails on-chain"}
+              {agentSimBusy
+                ? tr(lang, "Evaluando reglas…", "Evaluating rules…")
+                : tr(lang, "Evaluar contra guardrails on-chain", "Evaluate against on-chain guardrails")}
             </button>
 
             {agentSimResult && (
@@ -965,7 +1000,7 @@ export function Dashboard({
                 <div className={`note-box ${agentSimResult.allowed ? "ok" : "danger"}`}>
                   <strong>{agentSimResult.summary}</strong>
                   <div style={{ fontSize: 12, marginTop: 4 }}>
-                    Outflow total: {formatAdaCompact(agentSimResult.total_outflow_lovelace)} (fee:{" "}
+                    {tr(lang, "Outflow total", "Total outflow")}: {formatAdaCompact(agentSimResult.total_outflow_lovelace)} (fee:{" "}
                     {formatAdaCompact(agentSimResult.protocol_fee_lovelace)})
                   </div>
                 </div>

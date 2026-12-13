@@ -82,7 +82,7 @@ export function PayrollEscrow({
   const [durationDays, setDurationDays] = useState("30");
 
   // New Escrow
-  const [escTitle, setEscTitle] = useState("Hito 2 · Deploy Preprod");
+  const [escTitle, setEscTitle] = useState(lang === "en" ? "Milestone 2 · Preprod deploy" : "Hito 2 · Deploy Preprod");
   const [escPayeeAlias, setEscPayeeAlias] = useState("Dev Contractor");
   const [escPayeeAddr, setEscPayeeAddr] = useState("addr_test1qzcontractor9988776655443322");
   const [escAda, setEscAda] = useState("80");
@@ -159,7 +159,7 @@ export function PayrollEscrow({
       if (live) {
         await onCreateProposal(vault.id, {
           kind: "payroll",
-          description: `Nómina ${empAlias.trim()} (${days} días)`,
+          description: `${tr(lang, "Nómina", "Payroll")} ${empAlias.trim()} (${days} ${tr(lang, "días", "days")})`,
           recipient: empAddr.trim(),
           amount_lovelace: total,
           fee_lovelace: Number(live.fee),
@@ -187,8 +187,12 @@ export function PayrollEscrow({
       setNotice({
         ok: true,
         msg: live
-          ? `Nómina de ${empAlias} propuesta: faltan firmas en Firmas para enviarla.`
-          : `Nómina creada para ${empAlias}.`,
+          ? tr(
+              lang,
+              `Nómina de ${empAlias} propuesta: faltan firmas en Firmas para enviarla.`,
+              `Payroll for ${empAlias} proposed: collect signatures in Signatures to submit it.`,
+            )
+          : tr(lang, `Nómina creada para ${empAlias}.`, `Payroll created for ${empAlias}.`),
       });
     } catch (err) {
       setNotice({ ok: false, msg: errorMessage(err) });
@@ -256,7 +260,7 @@ export function PayrollEscrow({
         output_index: 0,
       });
       setShowCreateSheet(false);
-      setNotice({ ok: true, msg: `Hito "${escTitle}" bloqueado en escrow.` });
+      setNotice({ ok: true, msg: tr(lang, `Hito "${escTitle}" bloqueado en escrow.`, `Milestone "${escTitle}" locked in escrow.`) });
     } catch (err) {
       setNotice({ ok: false, msg: errorMessage(err) });
     } finally {
@@ -289,17 +293,17 @@ export function PayrollEscrow({
     }
     const valid = batchRows
       .map((r) => ({
-        alias: r.alias.trim() || "Colaborador",
+        alias: r.alias.trim() || tr(lang, "Colaborador", "Employee"),
         address: r.address.trim(),
         lovelace: Math.round((Number(r.ada) || 0) * 1_000_000),
       }))
       .filter((r) => r.address.length > 0 && r.lovelace > 0);
     if (valid.length === 0) {
-      setNotice({ ok: false, msg: "Agregá al menos 1 destinatario con dirección y monto > 0." });
+      setNotice({ ok: false, msg: tr(lang, "Agregá al menos 1 destinatario con dirección y monto > 0.", "Add at least 1 recipient with an address and amount > 0.") });
       return;
     }
     if (valid.length > 25) {
-      setNotice({ ok: false, msg: "Máximo 25 destinatarios por transacción atómica." });
+      setNotice({ ok: false, msg: tr(lang, "Máximo 25 destinatarios por transacción atómica.", "Maximum 25 recipients per atomic transaction.") });
       return;
     }
 
@@ -330,7 +334,11 @@ export function PayrollEscrow({
       const demoCbor = `84a400${Date.now().toString(16)}`;
       await onCreateProposal(vault.id, {
         kind: "payroll",
-        description: `Nómina batch · ${valid.length} empleados (${days} días, 1 sola firma)`,
+        description: tr(
+          lang,
+          `Nómina batch · ${valid.length} empleados (${days} días, 1 sola firma)`,
+          `Batch payroll · ${valid.length} employees (${days} days, 1 signature)`,
+        ),
         recipient: `batch:${valid.length}`,
         amount_lovelace: totalLovelace,
         fee_lovelace: feeLov,
@@ -367,7 +375,11 @@ export function PayrollEscrow({
 
       setNotice({
         ok: true,
-        msg: `Lote atómico de ${valid.length} empleados (${formatAdaCompact(totalLovelace)}) propuesto en 1 sola firma. Revisalo en Firmas.`,
+        msg: tr(
+          lang,
+          `Lote atómico de ${valid.length} empleados (${formatAdaCompact(totalLovelace)}) propuesto en 1 sola firma. Revisalo en Firmas.`,
+          `Atomic batch of ${valid.length} employees (${formatAdaCompact(totalLovelace)}) proposed with 1 signature. Review it in Signatures.`,
+        ),
       });
     } catch (err) {
       setNotice({ ok: false, msg: errorMessage(err) });
@@ -519,7 +531,7 @@ export function PayrollEscrow({
                     <button
                       type="button"
                       className="icon-circle-btn"
-                      aria-label="Quitar destinatario"
+                      aria-label={tr(lang, "Quitar destinatario", "Remove recipient")}
                       onClick={() => setBatchRows((prev) => prev.filter((r) => r.id !== row.id))}
                     >
                       <IconX size={13} />
@@ -863,7 +875,9 @@ export function PayrollEscrow({
                             <span className="code-k">milestone_hash</span>
                             <span className="code-v">{shortHash(e.milestone_hash, 20, 10)}</span>
                             <span className="code-k">escape_hatch</span>
-                            <span className="code-v">Refund libre de pause_protocol tras deadline</span>
+                            <span className="code-v">
+                              {tr(lang, "Refund libre de pause_protocol tras deadline", "Refund exempt from pause_protocol after deadline")}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -889,18 +903,18 @@ export function PayrollEscrow({
           {subTab === "payroll" ? (
             <form className="sheet-card" onSubmit={handleNewStream}>
               <div className="row-between">
-                <h2>Nueva nómina (Vesting)</h2>
+                <h2>{tr(lang, "Nueva nómina (Vesting)", "New payroll (Vesting)")}</h2>
                 <button
                   type="button"
                   className="icon-circle-btn"
                   onClick={() => setShowCreateSheet(false)}
-                  aria-label="Cerrar"
+                  aria-label={tr(lang, "Cerrar", "Close")}
                 >
                   <IconX size={14} />
                 </button>
               </div>
               <div className="field">
-                <label htmlFor="sAlias">Beneficiario</label>
+                <label htmlFor="sAlias">{tr(lang, "Beneficiario", "Beneficiary")}</label>
                 <input
                   id="sAlias"
                   className="input"
@@ -910,7 +924,7 @@ export function PayrollEscrow({
                 />
               </div>
               <div className="field">
-                <label htmlFor="sAddr">Dirección Cardano</label>
+                <label htmlFor="sAddr">{tr(lang, "Dirección Cardano", "Cardano address")}</label>
                 <input
                   id="sAddr"
                   className="input mono"
@@ -934,7 +948,7 @@ export function PayrollEscrow({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sDays">Duración (días)</label>
+                  <label htmlFor="sDays">{tr(lang, "Duración (días)", "Duration (days)")}</label>
                   <input
                     id="sDays"
                     type="number"
@@ -952,24 +966,28 @@ export function PayrollEscrow({
                 className="btn btn-primary"
                 disabled={busyId === "new-stream"}
               >
-                {busyId === "new-stream" ? "Firmando…" : mode.live ? "Proponer nómina" : "Crear nómina"}
+                {busyId === "new-stream"
+                  ? tr(lang, "Firmando…", "Signing…")
+                  : mode.live
+                    ? tr(lang, "Proponer nómina", "Propose payroll")
+                    : tr(lang, "Crear nómina", "Create payroll")}
               </button>
             </form>
           ) : (
             <form className="sheet-card" onSubmit={handleNewEscrow}>
               <div className="row-between">
-                <h2>Nuevo hito en Escrow</h2>
+                <h2>{tr(lang, "Nuevo hito en Escrow", "New Escrow milestone")}</h2>
                 <button
                   type="button"
                   className="icon-circle-btn"
                   onClick={() => setShowCreateSheet(false)}
-                  aria-label="Cerrar"
+                  aria-label={tr(lang, "Cerrar", "Close")}
                 >
                   <IconX size={14} />
                 </button>
               </div>
               <div className="field">
-                <label htmlFor="eTitle">Entregable</label>
+                <label htmlFor="eTitle">{tr(lang, "Entregable", "Deliverable")}</label>
                 <input
                   id="eTitle"
                   className="input"
@@ -980,7 +998,7 @@ export function PayrollEscrow({
               </div>
               <div className="grid-2">
                 <div className="field">
-                  <label htmlFor="ePayee">Contratista</label>
+                  <label htmlFor="ePayee">{tr(lang, "Contratista", "Contractor")}</label>
                   <input
                     id="ePayee"
                     className="input"
@@ -990,7 +1008,7 @@ export function PayrollEscrow({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="eAda">Monto (ADA)</label>
+                  <label htmlFor="eAda">{tr(lang, "Monto (ADA)", "Amount (ADA)")}</label>
                   <input
                     id="eAda"
                     type="number"
@@ -1003,7 +1021,7 @@ export function PayrollEscrow({
                 </div>
               </div>
               <div className="field">
-                <label htmlFor="eAddr">Dirección contratista</label>
+                <label htmlFor="eAddr">{tr(lang, "Dirección contratista", "Contractor address")}</label>
                 <input
                   id="eAddr"
                   className="input mono"
@@ -1015,7 +1033,7 @@ export function PayrollEscrow({
               </div>
               <div className="grid-2">
                 <div className="field">
-                  <label htmlFor="eDays">Deadline (días)</label>
+                  <label htmlFor="eDays">{tr(lang, "Deadline (días)", "Deadline (days)")}</label>
                   <input
                     id="eDays"
                     type="number"
@@ -1027,7 +1045,7 @@ export function PayrollEscrow({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="eHash">Hash entregable</label>
+                  <label htmlFor="eHash">{tr(lang, "Hash entregable", "Deliverable hash")}</label>
                   <input
                     id="eHash"
                     className="input mono"
@@ -1044,7 +1062,11 @@ export function PayrollEscrow({
                 className="btn btn-primary"
                 disabled={busyId === "new-escrow"}
               >
-                {busyId === "new-escrow" ? "Firmando…" : mode.live ? "Proponer escrow" : "Bloquear en escrow"}
+                {busyId === "new-escrow"
+                  ? tr(lang, "Firmando…", "Signing…")
+                  : mode.live
+                    ? tr(lang, "Proponer escrow", "Propose escrow")
+                    : tr(lang, "Bloquear en escrow", "Lock in escrow")}
               </button>
             </form>
           )}

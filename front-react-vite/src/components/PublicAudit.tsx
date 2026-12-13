@@ -136,7 +136,13 @@ export function PublicAudit({
         md,
         "text/markdown;charset=utf-8",
       );
-      setPoaNotice("Reporte Catalyst PoA (.md) descargado listo para subir a Catalyst Milestones.");
+      setPoaNotice(
+        tr(
+          lang,
+          "Reporte Catalyst PoA (.md) descargado listo para subir a Catalyst Milestones.",
+          "Catalyst PoA report (.md) downloaded, ready to upload to Catalyst Milestones.",
+        ),
+      );
     } else {
       const bundle = JSON.stringify(
         { payloadHash: snap.hash, attestation: attestation ?? null, report: snap.report },
@@ -148,7 +154,7 @@ export function PublicAudit({
         bundle,
         "application/json;charset=utf-8",
       );
-      setPoaNotice("Paquete Catalyst PoA (.json + SHA-256) descargado.");
+      setPoaNotice(tr(lang, "Paquete Catalyst PoA (.json + SHA-256) descargado.", "Catalyst PoA package (.json + SHA-256) downloaded."));
     }
   }
 
@@ -163,7 +169,13 @@ export function PublicAudit({
       if (!wallet || !address) {
         const installed = BrowserWallet.getInstalledWallets();
         if (installed.length === 0) {
-          setPoaNotice("Conectá una wallet CIP-30 (Lace / Eternl) para firmar el PoA con CIP-8.");
+          setPoaNotice(
+            tr(
+              lang,
+              "Conectá una wallet CIP-30 (Lace / Eternl) para firmar el PoA con CIP-8.",
+              "Connect a CIP-30 wallet (Lace / Eternl) to sign the PoA with CIP-8.",
+            ),
+          );
           return;
         }
         wallet = await BrowserWallet.enable(installed[0].id);
@@ -171,10 +183,16 @@ export function PublicAudit({
       }
       const signed = await signPoaHashWithCip8(wallet, address, snap.hash);
       setAttestation(signed);
-      setPoaNotice("PoA firmado criptográficamente con CIP-8. Ya podés descargar .md o .json firmado.");
+      setPoaNotice(
+        tr(
+          lang,
+          "PoA firmado criptográficamente con CIP-8. Ya podés descargar .md o .json firmado.",
+          "PoA cryptographically signed with CIP-8. You can now download the signed .md or .json.",
+        ),
+      );
     } catch (err) {
       setPoaNotice(
-        `No se pudo firmar con CIP-8: ${err instanceof Error ? err.message : String(err)}`,
+        `${tr(lang, "No se pudo firmar con CIP-8", "Could not sign with CIP-8")}: ${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
       setSigningPoa(false);
@@ -184,7 +202,7 @@ export function PublicAudit({
   if (loading && !audit) {
     return (
       <div className="card" style={{ textAlign: "center", padding: 36 }}>
-        Cargando auditoría pública...
+        {tr(lang, "Cargando auditoría pública...", "Loading public audit...")}
       </div>
     );
   }
@@ -192,11 +210,11 @@ export function PublicAudit({
   if (!audit) {
     return (
       <div className="card stack-sm" style={{ textAlign: "center", padding: 36 }}>
-        <strong>Bóveda no encontrada</strong>
+        <strong>{tr(lang, "Bóveda no encontrada", "Vault not found")}</strong>
         {onBack && (
           <div>
             <button type="button" className="btn btn-primary btn-sm" onClick={onBack}>
-              Volver al inicio
+              {tr(lang, "Volver al inicio", "Back to home")}
             </button>
           </div>
         )}

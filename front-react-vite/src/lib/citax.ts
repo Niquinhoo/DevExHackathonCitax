@@ -45,6 +45,7 @@ import { config, missingConfig } from "../config";
 import { wrapWalletWithLiveUtxos } from "./liveUtxos";
 import { getChainProvider } from "./provider";
 import type { ConnectedWalletSession } from "./wallet";
+import { getLang, tr } from "./i18n";
 
 export type LiveContext = CitaxInput & { protocol: SettingsRef; networkId: 0 | 1 };
 
@@ -135,10 +136,29 @@ const protocolDeployment =
 
 /** Why live transactions are unavailable, or null when they are. */
 export function liveBlocker(session: ConnectedWalletSession | null): string | null {
-  if (!hasBundledBlueprint()) return "El paquete off-chain se compiló sin blueprint (corré `just build`).";
-  if (missingConfig().length > 0) return `Falta ${missingConfig().join(", ")} en front-react-vite/.env.`;
-  if (!protocolDeployment) return "Falta VITE_CITAX_PROTOCOL (el ProtocolSettings desplegado) en .env.";
-  if (!session) return "Conectá una wallet CIP-30 para firmar.";
+  const lang = getLang();
+  if (!hasBundledBlueprint()) {
+    return tr(
+      lang,
+      "El paquete off-chain se compiló sin blueprint (corré `just build`).",
+      "The off-chain package was built without a blueprint (run `just build`).",
+    );
+  }
+  if (missingConfig().length > 0) {
+    return tr(
+      lang,
+      `Falta ${missingConfig().join(", ")} en front-react-vite/.env.`,
+      `Missing ${missingConfig().join(", ")} in front-react-vite/.env.`,
+    );
+  }
+  if (!protocolDeployment) {
+    return tr(
+      lang,
+      "Falta VITE_CITAX_PROTOCOL (el ProtocolSettings desplegado) en .env.",
+      "Missing VITE_CITAX_PROTOCOL (the deployed ProtocolSettings) in .env.",
+    );
+  }
+  if (!session) return tr(lang, "Conectá una wallet CIP-30 para firmar.", "Connect a CIP-30 wallet to sign.");
   return null;
 }
 
@@ -516,9 +536,24 @@ export async function readVaultSpendState(
 /** One line for a sheet: whether its action builds a real transaction, and why not. */
 export function liveMode(session: ConnectedWalletSession | null, vaultId: string): { live: boolean; text: string } {
   const blocker = liveBlocker(session);
-  if (blocker) return { live: false, text: `Modo demo: ${blocker}` };
+  const lang = getLang();
+  if (blocker) return { live: false, text: `${tr(lang, "Modo demo", "Demo mode")}: ${blocker}` };
   if (!getVaultDeployment(vaultId)) {
-    return { live: false, text: "Modo demo: esta bóveda no se creó desde este navegador, no hay deployment on-chain." };
+    return {
+      live: false,
+      text: tr(
+        lang,
+        "Modo demo: esta bóveda no se creó desde este navegador, no hay deployment on-chain.",
+        "Demo mode: this vault was not created from this browser, so there is no on-chain deployment.",
+      ),
+    };
   }
-  return { live: true, text: `Transacción real en ${config.network}, firmada con ${session!.name}.` };
+  return {
+    live: true,
+    text: tr(
+      lang,
+      `Transacción real en ${config.network}, firmada con ${session!.name}.`,
+      `Real transaction on ${config.network}, signed with ${session!.name}.`,
+    ),
+  };
 }

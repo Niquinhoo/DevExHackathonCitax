@@ -56,7 +56,11 @@ export function WalletBar({
     if (notifPerm === "granted") {
       await showVaultNotification(
         "Citax Vault",
-        "Notificaciones activas: recibirás alertas cuando una propuesta multisig requiera tu firma."
+        tr(
+          lang,
+          "Notificaciones activas: recibirás alertas cuando una propuesta multisig requiera tu firma.",
+          "Notifications on: you'll be alerted when a multisig proposal needs your signature.",
+        ),
       );
       return;
     }
@@ -64,8 +68,12 @@ export function WalletBar({
     setNotifPerm(next);
     if (next === "granted") {
       await showVaultNotification(
-        "Citax Vault · Alertas activadas",
-        "Te avisaremos ante nuevas aprobaciones multisig o vencimientos de hitos."
+        tr(lang, "Citax Vault · Alertas activadas", "Citax Vault · Alerts enabled"),
+        tr(
+          lang,
+          "Te avisaremos ante nuevas aprobaciones multisig o vencimientos de hitos.",
+          "We'll notify you about new multisig approvals or milestone deadlines.",
+        ),
       );
     }
   }
@@ -87,8 +95,8 @@ export function WalletBar({
         <button
           type="button"
           className="icon-circle-btn"
-          title="Instalar Citax Vault (PWA)"
-          aria-label="Instalar aplicación"
+          title={tr(lang, "Instalar Citax Vault (PWA)", "Install Citax Vault (PWA)")}
+          aria-label={tr(lang, "Instalar aplicación", "Install app")}
           onClick={() => void onInstallApp()}
         >
           <IconDownload size={14} />
@@ -141,7 +149,7 @@ export function WalletBar({
                 className="btn btn-ghost btn-sm"
                 style={{ padding: 4 }}
                 onClick={() => setOpen(false)}
-                aria-label="Cerrar"
+                aria-label={tr(lang, "Cerrar", "Close")}
               >
                 <IconX size={13} />
               </button>

@@ -6,6 +6,7 @@ import {
   DEFAULT_PRO_PLAN_USD_MONTHLY,
 } from "../lib/stakingYield";
 import { IconCheck, IconShield } from "./Icons";
+import { tr, useLang } from "../lib/i18n";
 
 interface StakingYieldCardProps {
   defaultBalanceAda?: number;
@@ -16,6 +17,7 @@ export function StakingYieldCard({
   defaultBalanceAda = 60_000,
   compact = false,
 }: StakingYieldCardProps) {
+  const lang = useLang();
   const [balanceAda, setBalanceAda] = useState<number>(defaultBalanceAda);
   const [apyPct, setApyPct] = useState<number>(DEFAULT_CARDANO_STAKING_APY * 100);
 
@@ -36,7 +38,9 @@ export function StakingYieldCard({
     <section className={compact ? "stack-sm" : "section-card stack-sm"} aria-label="Self-Funding Staked Treasury">
       <div className="row-between" style={{ gap: 8, flexWrap: "wrap" }}>
         <div>
-          <span className="kicker">Ventaja nativa de Cardano</span>
+          <span className="kicker">
+            {tr(lang, "Ventaja nativa de Cardano", "Cardano-Native Advantage")}
+          </span>
           <h2 className="section-card-title" style={{ marginTop: 2 }}>
             Self-Funding Staked Treasury
           </h2>
@@ -47,7 +51,7 @@ export function StakingYieldCard({
               <IconCheck size={11} /> Self-Funded Pro Plan
             </>
           ) : (
-            `${estimate.coveragePct.toFixed(0)}% del plan Pro`
+            `${estimate.coveragePct.toFixed(0)}% ${tr(lang, "del plan Pro", "of Pro plan")}`
           )}
         </span>
       </div>
@@ -55,7 +59,7 @@ export function StakingYieldCard({
       <div className="grid-2">
         <div className="field">
           <label htmlFor={compact ? "stakeBalCompact" : "stakeBalFull"}>
-            Tesorería delegada (ADA)
+            {tr(lang, "Tesorería delegada (ADA)", "Delegated Treasury (ADA)")}
           </label>
           <input
             id={compact ? "stakeBalCompact" : "stakeBalFull"}
@@ -69,7 +73,7 @@ export function StakingYieldCard({
         </div>
         <div className="field">
           <label htmlFor={compact ? "stakeApyCompact" : "stakeApyFull"}>
-            APY nativo SPO (%)
+            {tr(lang, "APY nativo SPO (%)", "Native SPO APY (%)")}
           </label>
           <input
             id={compact ? "stakeApyCompact" : "stakeApyFull"}
@@ -86,7 +90,7 @@ export function StakingYieldCard({
 
       <input
         type="range"
-        aria-label="Ajustar balance de tesorería en ADA"
+        aria-label={tr(lang, "Ajustar balance de tesorería en ADA", "Adjust treasury balance in ADA")}
         min={5_000}
         max={250_000}
         step={5_000}
@@ -97,22 +101,29 @@ export function StakingYieldCard({
 
       <dl className="kpi-strip">
         <div>
-          <dt>Yield mensual</dt>
+          <dt>{tr(lang, "Yield mensual", "Monthly Yield")}</dt>
           <dd className="tabular">{estimate.monthlyYieldAda.toFixed(1)} ADA</dd>
-          <dd className="kpi-sub">≈ ${estimate.monthlyYieldUsd.toFixed(2)} USD/mes</dd>
+          <dd className="kpi-sub">
+            ≈ ${estimate.monthlyYieldUsd.toFixed(2)} {tr(lang, "USD/mes", "USD/mo")}
+          </dd>
         </div>
         <div>
-          <dt>Yield anual</dt>
+          <dt>{tr(lang, "Yield anual", "Annual Yield")}</dt>
           <dd className="tabular">{Math.round(estimate.annualYieldAda).toLocaleString("en-US")} ADA</dd>
-          <dd className="kpi-sub">≈ ${Math.round(estimate.annualYieldUsd).toLocaleString("en-US")} USD/año</dd>
+          <dd className="kpi-sub">
+            ≈ ${Math.round(estimate.annualYieldUsd).toLocaleString("en-US")}{" "}
+            {tr(lang, "USD/año", "USD/yr")}
+          </dd>
         </div>
         <div>
-          <dt>Equilibrio Pro (${DEFAULT_PRO_PLAN_USD_MONTHLY}/m)</dt>
+          <dt>
+            {tr(lang, "Equilibrio Pro", "Pro Breakeven")} (${DEFAULT_PRO_PLAN_USD_MONTHLY}/mo)
+          </dt>
           <dd className="tabular">{estimate.breakEvenProAda.toLocaleString("en-US")} ADA</dd>
           <dd className="kpi-sub">
             {estimate.coversProPlan
-              ? `Superávit +$${estimate.netMonthlySurplusUsd.toFixed(2)}/mes`
-              : `Faltan ${missingForProAda.toLocaleString("en-US")} ADA`}
+              ? `${tr(lang, "Superávit", "Surplus")} +$${estimate.netMonthlySurplusUsd.toFixed(2)}/${tr(lang, "mes", "mo")}`
+              : `${tr(lang, "Faltan", "Needs")} ${missingForProAda.toLocaleString("en-US")} ADA`}
           </dd>
         </div>
       </dl>
@@ -120,7 +131,8 @@ export function StakingYieldCard({
       <div className="field-hint row-wrap" style={{ gap: 6 }}>
         <IconShield size={13} />
         <span>
-          Liquid native staking — 0 lockup, 0 DeFi risk (delegación SPO en roadmap v1.1 · ref. $
+          Liquid native staking — 0 lockup, 0 DeFi risk (
+          {tr(lang, "delegación SPO en roadmap v1.1", "SPO delegation on v1.1 roadmap")} · ref. $
           {DEFAULT_ADA_USD_PRICE.toFixed(2)}/ADA).
         </span>
       </div>

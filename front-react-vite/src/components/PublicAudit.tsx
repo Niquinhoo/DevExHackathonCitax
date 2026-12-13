@@ -36,6 +36,11 @@ interface PublicAuditProps {
   onBack?: () => void;
 }
 
+const VAULT_ID_ALIASES: Record<string, string> = {
+  "main-treasury": "vault-citax-catalyst",
+  "ai-agent-card": "vault-citax-agent-card",
+};
+
 export function PublicAudit({
   vaultId,
   fallbackVault,
@@ -46,6 +51,7 @@ export function PublicAudit({
   onBack,
 }: PublicAuditProps) {
   const lang = useLang();
+  const resolvedVaultId = VAULT_ID_ALIASES[vaultId] ?? vaultId;
   const [audit, setAudit] = useState<AuditResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -57,15 +63,15 @@ export function PublicAudit({
   useEffect(() => {
     let active = true;
     apiClient
-      .getVaultAudit(vaultId)
+      .getVaultAudit(resolvedVaultId)
       .then((data) => {
         if (active) setAudit(data);
       })
       .catch(() => {
         if (!active || !fallbackVault) return;
-        const vp = fallbackProposals.filter((p) => p.vault_id === vaultId);
-        const vs = fallbackStreams.filter((s) => s.vault_id === vaultId);
-        const ve = fallbackEscrows.filter((e) => e.vault_id === vaultId);
+        const vp = fallbackProposals.filter((p) => p.vault_id === resolvedVaultId);
+        const vs = fallbackStreams.filter((s) => s.vault_id === resolvedVaultId);
+        const ve = fallbackEscrows.filter((e) => e.vault_id === resolvedVaultId);
         setAudit({
           vault: fallbackVault,
           summary: {
@@ -90,7 +96,7 @@ export function PublicAudit({
     return () => {
       active = false;
     };
-  }, [vaultId, fallbackVault, fallbackProposals, fallbackStreams, fallbackEscrows]);
+  }, [resolvedVaultId, fallbackVault, fallbackProposals, fallbackStreams, fallbackEscrows]);
 
   async function copyShareUrl() {
     await navigator.clipboard.writeText(`${window.location.origin}/audit/${vaultId}`).catch(() => {});
@@ -270,8 +276,8 @@ export function PublicAudit({
 
       {/* Catalyst Milestone PoA + CIP-8 Cryptographic Attestation */}
       <section className="section-card" style={{ padding: "14px 16px" }}>
-        <div className="row-between" style={{ gap: 10, alignItems: "flex-start" }}>
-          <div style={{ minWidth: 0, flex: 1 }}>
+        <div className="row-between" style={{ gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div style={{ minWidth: 220, flex: "1 1 260px" }}>
             <div className="row-wrap" style={{ gap: 6, alignItems: "center" }}>
               <IconShield size={14} style={{ color: "var(--primary)" }} />
               <h2 className="section-card-title" style={{ margin: 0 }}>
@@ -280,7 +286,11 @@ export function PublicAudit({
               {attestation && <span className="pill ok">CIP-8 Signed</span>}
             </div>
             <p className="field-hint" style={{ marginTop: 4 }}>
-              Generá el reporte auditable con SHA-256 y links a Cardanoscan listo para subir a Project Catalyst.
+              {tr(
+                lang,
+                "Generá el reporte auditable con SHA-256 y links a Cardanoscan listo para subir a Project Catalyst.",
+                "Generate an auditable SHA-256 report with Cardanoscan links ready to upload to Project Catalyst.",
+              )}
             </p>
           </div>
           <div className="row-wrap" style={{ gap: 6 }}>
@@ -307,7 +317,11 @@ export function PublicAudit({
               onClick={() => void handleSignPoaCip8()}
             >
               <IconShield size={13} />
-              {signingPoa ? "Firmando…" : attestation ? "Re-firmar CIP-8" : "Firmar CIP-8"}
+              {signingPoa
+                ? tr(lang, "Firmando…", "Signing…")
+                : attestation
+                  ? tr(lang, "Re-firmar CIP-8", "Re-sign CIP-8")
+                  : tr(lang, "Firmar CIP-8", "Sign CIP-8")}
             </button>
           </div>
         </div>
@@ -326,7 +340,9 @@ export function PublicAudit({
       {/* Verified Activity */}
       <section className="section-card">
         <div className="section-card-head">
-          <h2 className="section-card-title">Pagos y propuestas auditables</h2>
+          <h2 className="section-card-title">
+            {tr(lang, "Pagos y propuestas auditables", "Auditable Payments & Proposals")}
+          </h2>
           <span className="pill">{proposals.length + streams.length + escrows.length}</span>
         </div>
 
@@ -337,7 +353,7 @@ export function PublicAudit({
               <div className="row-text">
                 <span className="row-title">{s.beneficiary_alias}</span>
                 <span className="row-sub">
-                  Vesting · {v.progressPct.toFixed(0)}% devengado
+                  Vesting · {v.progressPct.toFixed(0)}% {tr(lang, "devengado", "vested")}
                 </span>
               </div>
               <div className="row-right">
@@ -392,7 +408,12 @@ export function PublicAudit({
       <details className="tech-details">
         <summary>
           <span className="row-wrap" style={{ gap: 6 }}>
-            <IconShield size={14} /> Prueba criptográfica on-chain (Cardanoscan)
+            <IconShield size={14} />{" "}
+            {tr(
+              lang,
+              "Prueba criptográfica on-chain (Cardanoscan)",
+              "On-Chain Cryptographic Proof (Cardanoscan)",
+            )}
           </span>
           <IconChevronDown size={14} />
         </summary>

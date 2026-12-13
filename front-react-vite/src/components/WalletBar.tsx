@@ -101,10 +101,10 @@ export function WalletBar({
           className={`icon-circle-btn ${notifPerm === "granted" ? "active" : ""}`}
           title={
             notifPerm === "granted"
-              ? "Notificaciones activas (clic para probar)"
-              : "Activar notificaciones push"
+              ? tr(lang, "Notificaciones activas (clic para probar)", "Notifications active (click to test)")
+              : tr(lang, "Activar notificaciones push", "Enable push notifications")
           }
-          aria-label="Notificaciones"
+          aria-label={tr(lang, "Notificaciones", "Notifications")}
           onClick={() => void handleNotifications()}
         >
           <IconBell size={14} />
@@ -169,7 +169,7 @@ export function WalletBar({
                     setOpen(false);
                   }}
                 >
-                  Desconectar
+                  {tr(lang, "Desconectar", "Disconnect")}
                 </button>
               </div>
             ) : (
@@ -193,8 +193,9 @@ export function WalletBar({
                   ))
                 ) : (
                   <p className="field-hint">
-                    No se detectaron wallets CIP-30. Instalá <strong>Lace</strong> o{" "}
-                    <strong>Eternl</strong> en <code className="mono">preprod</code>.
+                    {tr(lang, "No se detectaron wallets CIP-30. Instalá ", "No CIP-30 wallets detected. Install ")}
+                    <strong>Lace</strong> {tr(lang, "o", "or")} <strong>Eternl</strong>{" "}
+                    {tr(lang, "en", "on")} <code className="mono">preprod</code>.
                   </p>
                 )}
               </div>
@@ -206,7 +207,7 @@ export function WalletBar({
               </span>
               <span className="field-hint">
                 {config.provider}
-                {missing.length > 0 ? " (sin key)" : ""}
+                {missing.length > 0 ? tr(lang, " (sin key)", " (no key)") : ""}
               </span>
             </div>
 

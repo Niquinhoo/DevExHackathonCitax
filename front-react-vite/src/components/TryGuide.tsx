@@ -4,8 +4,7 @@ import { tr, useLang } from "../lib/i18n";
 import type { ConnectedWalletSession } from "../lib/wallet";
 import { IconAudit, IconChevronRight, IconExternal, IconShield, IconStream, IconVault } from "./Icons";
 
-const VIDEO_90S_URL =
-  "https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4";
+const VIDEO_90S_URL = "https://www.youtube.com/watch?v=6KrDKj1Baro";
 const PREPROD_FAUCET_URL = "https://docs.cardano.org/cardano-testnets/tools/faucet";
 
 const VERIFIED_PREPROD_TXS = [
@@ -32,7 +31,7 @@ const VERIFIED_PREPROD_TXS = [
   {
     labelEs: "CIP-33 AI Agent Card (5 guardrails + fee guard en 1,656 B)",
     labelEn: "CIP-33 AI Agent Card (5 guardrails + fee guard in 1,656 B)",
-    txHash: "aa821ff79f029f5f0165c72ebcf8819e5c0a4a12430bc12e30c6d3de44e5d9bb",
+    txHash: "aa821ff72317114213e97eae7b7029909509ae24f31d9deb91a7db766bd2fa30",
   },
 ];
 
@@ -235,12 +234,19 @@ export function TryGuide({
               <span className="row-sub" style={{ whiteSpace: "normal" }}>
                 {tr(
                   lang,
-                  "Tocá 'Enviar desde la bóveda' en el Dashboard: probá 100 ADA (bloqueado) vs 10 ADA (OK con 0.50% FeeTag, mín. 1.5 ADA) sin necesidad de wallet.",
-                  "Click 'Send from vault' on Dashboard: test 100 ADA (blocked) vs 10 ADA (passes with 0.50% FeeTag, 1.5 ADA floor) without needing a wallet.",
+                  "En AI Agent Card, tocá 'Enviar desde la bóveda': probá 100 ADA (bloqueado) vs 15 ADA (OK con 0.50% FeeTag, mín. 1.5 ADA) sin necesidad de wallet.",
+                  "On AI Agent Card, click 'Send from vault': test 100 ADA (blocked) vs 15 ADA (passes with 0.50% FeeTag, 1.5 ADA floor) without needing a wallet.",
                 )}
               </span>
             </div>
-            <button type="button" className="btn btn-sm" onClick={onOpenDashboard}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                if (aiVault) onSelectVault(aiVault.id);
+                onOpenDashboard();
+              }}
+            >
               {tr(lang, "Ir al Dashboard", "Go to Dashboard")}
               <IconChevronRight size={13} />
             </button>

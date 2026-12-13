@@ -17,7 +17,7 @@ interface Props {
 
 export function AgentPromptInjectionDemo({ vault }: Props) {
   const lang = useLang();
-  const scenarios = useMemo(() => buildPromptInjectionScenarios(vault), [vault]);
+  const scenarios = useMemo(() => buildPromptInjectionScenarios(vault, lang), [vault, lang]);
   const [results, setResults] = useState<Record<string, ScenarioRunResult>>({});
   const [running, setRunning] = useState(false);
   const [activeStep, setActiveStep] = useState<number | null>(null);
@@ -154,7 +154,7 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
               </div>
 
               <div className="field-hint" style={{ fontSize: 11.5 }}>
-                <strong>Intención LLM:</strong> {sc.llmIntent}
+                <strong>{tr(lang, "Intención LLM", "LLM intent")}:</strong> {sc.llmIntent}
               </div>
 
               {run && (
@@ -174,7 +174,8 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
       {completedCount === scenarios.length && (
         <div className="row-between" style={{ fontSize: 11.5, gap: 8 }}>
           <span className="field-hint">
-            Verificado en Preprod con <span className="mono">ai-agent-card</span> (1-de-1).
+            {tr(lang, "Verificado en Preprod con", "Verified on Preprod with")} <span className="mono">ai-agent-card</span>{" "}
+            ({tr(lang, "1-de-1", "1-of-1")}).
           </span>
           <a
             href={cardanoscanTxUrl(PREPROD_AI_CARD_SPEND_TX)}
@@ -183,7 +184,7 @@ export function AgentPromptInjectionDemo({ vault }: Props) {
             className="row-wrap"
             style={{ gap: 4, color: "var(--primary)", fontWeight: 600 }}
           >
-            Tx real en Cardanoscan <IconExternal size={11} />
+            {tr(lang, "Tx real en Cardanoscan", "Real tx on Cardanoscan")} <IconExternal size={11} />
           </a>
         </div>
       )}

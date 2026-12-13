@@ -1,3 +1,4 @@
+import { getLang } from "./i18n";
 import type {
   MilestoneEscrow,
   PayrollStream,
@@ -22,6 +23,10 @@ export interface VaultPreset {
   kicker: string;
   name: string;
   tagline: string;
+  /** English variants, picked when the UI language is EN. */
+  kickerEn: string;
+  nameEn: string;
+  taglineEn: string;
   kind: VaultKind;
   defaultThreshold: number;
   defaultMembers: Array<{ alias: string; role: string }>;
@@ -36,6 +41,10 @@ export const VAULT_PRESETS: VaultPreset[] = [
     name: "Startup Treasury (2-de-3)",
     tagline:
       "Bóveda compartida M-de-N con firmas parciales coordinadas, límite por tx y protocol fee guard on-chain.",
+    kickerEn: "Domain 3 · Multisig & Treasury",
+    nameEn: "Startup Treasury (2-of-3)",
+    taglineEn:
+      "Shared M-of-N vault with coordinated partial signatures, per-tx limit and on-chain protocol fee guard.",
     kind: "treasury",
     defaultThreshold: 2,
     defaultMembers: [
@@ -56,6 +65,10 @@ export const VAULT_PRESETS: VaultPreset[] = [
     name: "Catalyst Milestone Vault",
     tagline:
       "Tesorería 2-de-3 optimizada para equipos financiados por Catalyst: nómina lineal Vesting + escrows auditables.",
+    kickerEn: "Domain 3 · Catalyst Proof-of-Treasury",
+    nameEn: "Catalyst Milestone Vault",
+    taglineEn:
+      "2-of-3 treasury optimized for Catalyst-funded teams: linear Vesting payroll + auditable escrows.",
     kind: "treasury",
     defaultThreshold: 2,
     defaultMembers: [
@@ -83,6 +96,10 @@ export const VAULT_PRESETS: VaultPreset[] = [
     name: "Employee / AI Agent Card (1-de-1)",
     tagline:
       "Cuenta operativa delegada: el operador o agente IA gasta con 1 firma bajo límites inviolables impuestos on-chain.",
+    kickerEn: "Domain 4 · Business Smart Account",
+    nameEn: "Employee / AI Agent Card (1-of-1)",
+    taglineEn:
+      "Delegated operating account: the operator or AI agent spends with 1 signature under unbreakable on-chain limits.",
     kind: "smart_account",
     defaultThreshold: 1,
     defaultMembers: [{ alias: "Operador / Agente", role: "operator" }],
@@ -568,7 +585,7 @@ export function buildDemoFixtures(): {
   return { vaults, proposals, streams, escrows };
 }
 
-const STATUS_LABELS: Record<string, string> = {
+const STATUS_LABELS_ES: Record<string, string> = {
   pending: "Pendiente",
   ready: "Lista",
   submitted: "Enviada",
@@ -587,7 +604,27 @@ const STATUS_LABELS: Record<string, string> = {
   close: "Cierre",
 };
 
-/** Spanish label for any proposal kind or proposal / stream / escrow status. */
+const STATUS_LABELS_EN: Record<string, string> = {
+  pending: "Pending",
+  ready: "Ready",
+  submitted: "Submitted",
+  expired: "Expired",
+  active: "Active",
+  claimed: "Claimed",
+  cancelled: "Cancelled",
+  locked: "Locked",
+  approved: "Approved",
+  refunded: "Refunded",
+  // proposal kinds
+  spend: "Payment",
+  payroll: "Payroll",
+  escrow: "Escrow",
+  update_rules: "Rules change",
+  close: "Close",
+};
+
+/** Label (in the active UI language) for any proposal kind or proposal / stream / escrow status. */
 export function statusLabel(status: string): string {
-  return STATUS_LABELS[status] ?? status;
+  const labels = getLang() === "es" ? STATUS_LABELS_ES : STATUS_LABELS_EN;
+  return labels[status] ?? status;
 }

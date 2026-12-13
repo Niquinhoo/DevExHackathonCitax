@@ -52,7 +52,7 @@ describe("citaxProtocol — fee & L1 budget math", () => {
       expect(budget.fitsInlineL1).toBe(true);
       expect(budget.extraRulesCount).toBeLessThanOrEqual(2);
       expect(budget.estimatedTxBytes).toBeLessThanOrEqual(16_384);
-      // T-8.4.1 regression: a tight inline fee_cap (< 5 ADA) fails Mesh pre-eval preliminary fee checks.
+      // Regression: a tight inline fee_cap (< 5 ADA) fails Mesh pre-eval preliminary fee checks.
       if (preset.rules.fee_cap_lovelace != null) {
         expect(preset.rules.fee_cap_lovelace).toBeGreaterThanOrEqual(5_000_000);
       }

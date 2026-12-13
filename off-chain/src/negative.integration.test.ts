@@ -24,7 +24,7 @@ import {
   fetchVault,
 } from "./vault.js";
 
-// Adversarial / negative E2E suite on a live local Yaci DevKit node (T-13.4).
+// Adversarial / negative E2E suite on a live local Yaci DevKit node.
 // Each attack is paired with a positive control, so a rejection can only come
 // from the rule under test, never from a broken setup or a wrong call:
 //   1. AI Agent Card overspend (150 ADA > 100 ADA cap): refused by the
@@ -53,7 +53,7 @@ const TTL = 120_000;
 // Devnet blocks come every second or so: a short propose TTL keeps pause/unpause fast.
 const PROPOSE_TTL = 20_000;
 
-describe.runIf(canRun)("Citax Vault adversarial / negative E2E on Yaci devnet (T-13.4)", () => {
+describe.runIf(canRun)("Citax Vault adversarial / negative E2E on Yaci devnet", () => {
   it(
     "rejects overspend, unauthorized recipient, early Refund and paused Approve",
     async () => {

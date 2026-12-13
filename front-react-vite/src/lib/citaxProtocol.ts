@@ -11,7 +11,7 @@ import type {
 /**
  * Pure Citax Vault protocol math, presets, Pre-Flight withdraw-0 policy simulator,
  * and deterministic demo/adapter helpers aligned 1-to-1 with `spec/citax-vault.md`
- * and `citax-offchain-api` (T-2.2).
+ * and `off-chain/src/`.
  */
 
 export const DEFAULT_PROTOCOL_FEE_BPS = 50; // 0.50%

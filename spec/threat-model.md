@@ -31,5 +31,5 @@
 
 1. **Unaudited pre-release dependency:** Both `contracts-library-aiken v0.2.0` and our two custom validators are unaudited hackathon code; mainnet launch requires an external Aiken audit (Q1 2027 roadmap).
 2. **ProtocolSettings single-admin key on Preprod:** Currently controlled by one key for hackathon speed; mainnet roadmap transitions `ProtocolSettings` auth to an M-of-N / `ContractsLibrary DAO` credential with a non-zero `applyDelay` timelock.
-3. **16 KB inline script budget:** Inline `Smart Wallet` registration supports `<= 2` extra rules + `protocol_fee_guard` (`13,856 bytes`, verified on Preprod). Full 5+ simultaneous rules require CIP-33 reference scripts (`T-7.4` / `T-11.1`).
-4. **Vector V12 (`payroll_stream_guard`):** Documented honestly above; no validator hash change was made in `T-9.1` to preserve live Preprod addresses.
+3. **16 KB inline script budget:** Inline `Smart Wallet` registration supports `<= 2` extra rules + `protocol_fee_guard` (`13,856 bytes`, verified on Preprod). Full 5+ simultaneous rules are supported via CIP-33 reference scripts (deployed live on Preprod as `ai-agent-card-full`).
+4. **Vector V12 (`payroll_stream_guard`):** Documented honestly above; no validator hash change was made so live Preprod addresses remain preserved.

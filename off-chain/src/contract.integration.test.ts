@@ -243,7 +243,7 @@ describe.runIf(canRun)("Citax Vault on a Yaci devnet", () => {
         ),
       ).rejects.toThrow();
 
-      // 6c. CIP-33 (T-11.1): all 5 guardrails + protocol_fee_guard in ONE vault. Inline it is ~20 KB
+      // 6c. CIP-33: all 5 guardrails + protocol_fee_guard in ONE vault. Inline it is ~20 KB
       // (> 16 KB max tx); with the scripts published as reference scripts, mint and spend both fit.
       const fullRules = buildAiAgentCardRules({
         maxPerTxLovelace: 25_000_000,

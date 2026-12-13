@@ -44,7 +44,7 @@ function makeFull5GuardrailDeployment(): VaultDeployment {
   };
 }
 
-describe("CIP-33 Reference Scripts helper (T-7.4)", () => {
+describe("CIP-33 Reference Scripts helper", () => {
   it("proves 5-guardrail AI Agent Card exceeds 16 KB inline but fits comfortably with CIP-33", () => {
     const scripts = vaultScripts(makeFull5GuardrailDeployment(), 0);
     const plan = planVaultRefScriptDeployment(scripts, SAMPLE_HOLDER);

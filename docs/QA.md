@@ -21,12 +21,12 @@ End-to-end verification log against the live public deployment and Cardano Prepr
 
 A blind first-time user walkthrough of the live Cloudflare Workers deployment uncovered four concrete issues:
 
-| ID | Severity | Finding | Fix Commit / Task | Status |
+| ID | Severity | Finding | Fix Commit | Status |
 |---|---|---|---|---|
-| `QA-01` | High | Wallet-less clicks on Propose / Create Vault / Execute could produce synthetic `bbbb…` tx hashes that 404 on Cardanoscan. | `bd0630a` (`T-15.1`): blocked wallet-less submits across `PreFlightSimulator`, `CreateVault`, and `ProposalsInbox`; removed synthetic hash generation. | **FIXED** |
-| `QA-02` | Medium | UI defaulted to Spanish-only with no English switch for non-Spanish-speaking users. | `bd0630a`, `e03cd20` (`T-15.2`): added `i18n.ts` (`EN`/`ES` toggle with automatic `navigator.language` detection, defaulting to `EN` for English browsers). | **FIXED** |
-| `QA-03` | Medium | Batch Payroll pre-filled recipients totaled `1,050 ADA` (exceeding the `400 ADA` live Preprod vault balance) and `<select>` rendered a duplicate chevron in Chromium. | `bd0630a` (`T-15.3`): lowered default batch to `150 ADA` (`60 + 50 + 40`) and normalized `-webkit-appearance` / `-moz-appearance`. | **FIXED** |
-| `QA-04` | Low | Shared `citax-api` held four leftover smoke-test vaults alongside the two canonical Preprod vaults. | `7d43846` (`T-15.4`): reset `citax-api` to clean seed (`2` vaults: `main-treasury` + `ai-agent-card`). | **FIXED** |
+| `QA-01` | High | Wallet-less clicks on Propose / Create Vault / Execute could produce synthetic `bbbb…` tx hashes that 404 on Cardanoscan. | `bd0630a`: blocked wallet-less submits across `PreFlightSimulator`, `CreateVault`, and `ProposalsInbox`; removed synthetic hash generation. | **FIXED** |
+| `QA-02` | Medium | UI defaulted to Spanish-only with no English switch for non-Spanish-speaking users. | `bd0630a`, `e03cd20`: added `i18n.ts` (`EN`/`ES` toggle with automatic `navigator.language` detection, defaulting to `EN` for English browsers). | **FIXED** |
+| `QA-03` | Medium | Batch Payroll pre-filled recipients totaled `1,050 ADA` (exceeding the `400 ADA` live Preprod vault balance) and `<select>` rendered a duplicate chevron in Chromium. | `bd0630a`: lowered default batch to `150 ADA` (`60 + 50 + 40`) and normalized `-webkit-appearance` / `-moz-appearance`. | **FIXED** |
+| `QA-04` | Low | Shared `citax-api` held four leftover smoke-test vaults alongside the two canonical Preprod vaults. | `7d43846`: reset `citax-api` to clean seed (`2` vaults: `main-treasury` + `ai-agent-card`). | **FIXED** |
 | `QA-05` | Low | Startup preset `fee_cap` parameter needed alignment with L1 inline constraints. | `3b0852e` (PR #16): fixed Startup preset `fee_cap` and verified with 23/23 frontend Vitest + `oxlint` 0 warnings. | **FIXED** |
 
 ---

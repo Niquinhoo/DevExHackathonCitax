@@ -28,6 +28,7 @@ import {
   paymentKeyHash,
 } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
+import { tr, useLang } from "../lib/i18n";
 import { IconCheck, IconChevronDown, IconDownload, IconExternal, IconPlus, IconX } from "./Icons";
 
 interface PayrollEscrowProps {
@@ -53,6 +54,7 @@ export function PayrollEscrow({
   onSettleEscrow,
   onCreateProposal,
 }: PayrollEscrowProps) {
+  const lang = useLang();
   const deployment = getVaultDeployment(vault.id);
   // Live only for vaults deployed from this browser: their streams and escrows exist on chain.
   const liveSession = walletSession && deployment && !liveBlocker(walletSession) ? walletSession : null;
@@ -95,6 +97,17 @@ export function PayrollEscrow({
   }, []);
 
   async function settle(e: MilestoneEscrow, action: "approved" | "refunded") {
+    if (!walletSession) {
+      setNotice({
+        ok: false,
+        msg: tr(
+          lang,
+          "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar on-chain.",
+          "Connect a Preprod CIP-30 wallet (Lace / Eternl) to sign and submit on-chain.",
+        ),
+      });
+      return;
+    }
     const hash = liveSession ? await liveSettleEscrow(liveSession, e, action) : undefined;
     await onSettleEscrow(e.id, action, hash);
   }
@@ -111,6 +124,17 @@ export function PayrollEscrow({
   async function handleNewStream(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
+    if (!walletSession) {
+      setNotice({
+        ok: false,
+        msg: tr(
+          lang,
+          "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar on-chain.",
+          "Connect a Preprod CIP-30 wallet (Lace / Eternl) to sign and submit on-chain.",
+        ),
+      });
+      return;
+    }
     const total = Math.round(Number(empAda) * 1_000_000);
     const days = Math.max(1, Number(durationDays) || 30);
     if (!total || total <= 0) return;
@@ -176,6 +200,17 @@ export function PayrollEscrow({
   async function handleNewEscrow(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
+    if (!walletSession) {
+      setNotice({
+        ok: false,
+        msg: tr(
+          lang,
+          "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar on-chain.",
+          "Connect a Preprod CIP-30 wallet (Lace / Eternl) to sign and submit on-chain.",
+        ),
+      });
+      return;
+    }
     const amount = Math.round(Number(escAda) * 1_000_000);
     const days = Math.max(1, Number(escDeadlineDays) || 14);
     if (!amount || amount <= 0) return;
@@ -241,6 +276,17 @@ export function PayrollEscrow({
   async function handleBatchPayroll(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
+    if (!walletSession) {
+      setNotice({
+        ok: false,
+        msg: tr(
+          lang,
+          "Conectá una wallet CIP-30 (Lace / Eternl) en Preprod para firmar el lote on-chain.",
+          "Connect a Preprod CIP-30 wallet (Lace / Eternl) to sign the batch on-chain.",
+        ),
+      });
+      return;
+    }
     const valid = batchRows
       .map((r) => ({
         alias: r.alias.trim() || "Colaborador",
@@ -334,7 +380,7 @@ export function PayrollEscrow({
     <div className="stack-md">
       <div className="view-header">
         <div>
-          <h1 className="view-title">Pagos programados</h1>
+          <h1 className="view-title">{tr(lang, "Pagos programados", "Scheduled Payments")}</h1>
           <span className="field-hint">{vault.name}</span>
         </div>
 
@@ -344,10 +390,14 @@ export function PayrollEscrow({
               type="button"
               className="btn btn-sm"
               onClick={handleExportCsv}
-              title="Exportar nóminas y escrows a CSV contable"
+              title={tr(
+                lang,
+                "Exportar nóminas y escrows a CSV contable",
+                "Export payroll streams & escrows to accounting CSV",
+              )}
             >
               <IconDownload size={13} />
-              Exportar CSV
+              {tr(lang, "Exportar CSV", "Export CSV")}
             </button>
           )}
           {subTab !== "batch" && (
@@ -357,7 +407,9 @@ export function PayrollEscrow({
               onClick={() => setShowCreateSheet(true)}
             >
               <IconPlus size={14} />
-              {subTab === "payroll" ? "Nueva nómina" : "Nuevo hito"}
+              {subTab === "payroll"
+                ? tr(lang, "Nueva nómina", "New Payroll")
+                : tr(lang, "Nuevo hito", "New Milestone")}
             </button>
           )}
         </div>
@@ -369,21 +421,21 @@ export function PayrollEscrow({
           className={`btn btn-sm ${subTab === "payroll" ? "btn-ink" : ""}`}
           onClick={() => setSubTab("payroll")}
         >
-          Nómina ({vaultStreams.length})
+          {tr(lang, "Nómina", "Payroll")} ({vaultStreams.length})
         </button>
         <button
           type="button"
           className={`btn btn-sm ${subTab === "batch" ? "btn-ink" : ""}`}
           onClick={() => setSubTab("batch")}
         >
-          Lote (1 firma)
+          {tr(lang, "Lote (1 firma)", "Batch (1 sig)")}
         </button>
         <button
           type="button"
           className={`btn btn-sm ${subTab === "escrow" ? "btn-ink" : ""}`}
           onClick={() => setSubTab("escrow")}
         >
-          Hitos Escrow ({vaultEscrows.length})
+          {tr(lang, "Hitos Escrow", "Milestone Escrows")} ({vaultEscrows.length})
         </button>
       </div>
 
@@ -394,10 +446,14 @@ export function PayrollEscrow({
           <div className="row-between">
             <div>
               <strong style={{ display: "block", fontSize: 15 }}>
-                Nómina Batch Atómica (eUTxO)
+                {tr(lang, "Nómina Batch Atómica (eUTxO)", "Atomic Batch Payroll (eUTxO)")}
               </strong>
               <span className="field-hint">
-                Configurá hasta 25 empleados y aprobá el total con 1 sola ronda de firmas {vault.threshold}-de-{vault.members.length}.
+                {tr(
+                  lang,
+                  `Configurá hasta 25 empleados y aprobá el total con 1 sola ronda de firmas ${vault.threshold}-de-${vault.members.length}.`,
+                  `Configure up to 25 recipients and approve all streams in 1 single ${vault.threshold}-of-${vault.members.length} signature round.`,
+                )}
               </span>
             </div>
             <button
@@ -409,14 +465,14 @@ export function PayrollEscrow({
                   ...prev,
                   {
                     id: `b-${Date.now()}`,
-                    alias: `Empleado ${prev.length + 1}`,
+                    alias: `${tr(lang, "Empleado", "Recipient")} ${prev.length + 1}`,
                     address: "",
-                    ada: "100",
+                    ada: "50",
                   },
                 ])
               }
             >
-              <IconPlus size={13} /> Agregar
+              <IconPlus size={13} /> {tr(lang, "Agregar", "Add")}
             </button>
           </div>
 
@@ -488,7 +544,9 @@ export function PayrollEscrow({
 
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="batchDays">Duración vesting (días)</label>
+              <label htmlFor="batchDays">
+                {tr(lang, "Duración vesting (días)", "Vesting duration (days)")}
+              </label>
               <input
                 id="batchDays"
                 type="number"
@@ -500,32 +558,57 @@ export function PayrollEscrow({
               />
             </div>
             <div className="field">
-              <label>Resumen del lote</label>
+              <label>{tr(lang, "Resumen del lote", "Batch summary")}</label>
               <div className="note-box ok" style={{ margin: 0, padding: "8px 10px", fontSize: 12.5 }}>
-                <strong>{batchRows.length} empleados</strong> · Total{" "}
-                <strong>{formatAdaCompact(batchTotalLovelace)}</strong> · 1 solo fee{" "}
+                <strong>
+                  {batchRows.length} {tr(lang, "empleados", "recipients")}
+                </strong>{" "}
+                · Total <strong>{formatAdaCompact(batchTotalLovelace)}</strong> ·{" "}
+                {tr(lang, "1 solo fee", "1 single fee")}{" "}
                 <strong>{formatAdaCompact(batchFeeLovelace)}</strong>
               </div>
             </div>
           </div>
 
-          <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
+          <p className={`mode-line${mode.live ? " live" : ""}`}>
+            {mode.live
+              ? mode.text
+              : tr(
+                  lang,
+                  "Modo demo: Conectá una wallet CIP-30 para firmar.",
+                  "Read-only preview: Connect a Preprod CIP-30 wallet to sign.",
+                )}
+          </p>
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={busyId === "batch-payroll" || batchTotalLovelace <= 0}
+            disabled={!walletSession || busyId === "batch-payroll" || batchTotalLovelace <= 0}
           >
             {busyId === "batch-payroll"
-              ? "Armando transacción atómica…"
-              : `Proponer lote (${batchRows.length} pagos en 1 firma)`}
+              ? tr(lang, "Armando transacción atómica…", "Building atomic transaction…")
+              : !walletSession
+                ? tr(lang, "Conectá wallet para proponer lote", "Connect wallet to propose batch")
+                : tr(
+                    lang,
+                    `Proponer lote (${batchRows.length} pagos en 1 firma)`,
+                    `Propose batch (${batchRows.length} payouts in 1 sig)`,
+                  )}
           </button>
         </form>
       ) : subTab === "payroll" ? (
         <div className="stack-sm">
           {vaultStreams.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: 32 }}>
-              <strong style={{ display: "block", marginBottom: 4 }}>Sin sueldos activos</strong>
-              <span className="field-hint">Creá un pago lineal con el botón “Nueva nómina”.</span>
+              <strong style={{ display: "block", marginBottom: 4 }}>
+                {tr(lang, "Sin sueldos activos", "No active payroll streams")}
+              </strong>
+              <span className="field-hint">
+                {tr(
+                  lang,
+                  "Creá un pago lineal con el botón “Nueva nómina”.",
+                  "Create a linear stream with the “New Payroll” button.",
+                )}
+              </span>
             </div>
           ) : (
             vaultStreams.map((s) => {
@@ -538,7 +621,7 @@ export function PayrollEscrow({
                         {s.beneficiary_alias}
                       </strong>
                       <span className="field-hint">
-                        Total {formatAdaCompact(s.total_lovelace)} · vence{" "}
+                        Total {formatAdaCompact(s.total_lovelace)} · {tr(lang, "vence", "ends")}{" "}
                         {formatDateTime(s.end_time_ms)}
                       </span>
                     </div>
@@ -546,7 +629,9 @@ export function PayrollEscrow({
                       <strong className="tabular" style={{ fontSize: 16, color: "var(--primary)" }}>
                         {formatAdaCompact(preview.vestedLovelace)}
                       </strong>
-                      <span className="field-hint">disponible hoy</span>
+                      <span className="field-hint">
+                        {tr(lang, "disponible hoy", "claimable now")}
+                      </span>
                     </div>
                   </div>
 
@@ -559,7 +644,7 @@ export function PayrollEscrow({
                     </div>
                     <div className="row-between" style={{ fontSize: 12 }}>
                       <span className="field-hint tabular">
-                        {preview.progressPct.toFixed(1)}% liberado
+                        {preview.progressPct.toFixed(1)}% {tr(lang, "liberado", "vested")}
                       </span>
                       <span className="pill">{statusLabel(s.status)}</span>
                     </div>
@@ -579,14 +664,29 @@ export function PayrollEscrow({
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        disabled={busyId === s.id || preview.vestedLovelace <= 0n}
+                        disabled={!walletSession || busyId === s.id || preview.vestedLovelace <= 0n}
+                        title={
+                          !walletSession
+                            ? tr(
+                                lang,
+                                "Conectá la wallet CIP-30 del beneficiario en Preprod para retirar",
+                                "Connect the beneficiary Preprod CIP-30 wallet to claim on-chain",
+                              )
+                            : undefined
+                        }
                         onClick={async () => {
+                          if (!walletSession) return;
                           setBusyId(s.id);
                           try {
-                            // Claiming needs no vault deployment: the employee may be in another browser.
                             const claimer = walletSession && !liveBlocker(walletSession) ? walletSession : null;
                             if (claimer && claimer.paymentKeyHash !== s.beneficiary_key_hash.toLowerCase()) {
-                              throw new Error(`Conectá la wallet de ${s.beneficiary_alias} (beneficiario) para retirar.`);
+                              throw new Error(
+                                tr(
+                                  lang,
+                                  `Conectá la wallet de ${s.beneficiary_alias} (beneficiario) para retirar.`,
+                                  `Connect ${s.beneficiary_alias}'s wallet (beneficiary) to claim.`,
+                                ),
+                              );
                             }
                             const hash = claimer
                               ? await liveClaimPayroll(claimer, s.tx_hash, s.output_index)
@@ -595,8 +695,16 @@ export function PayrollEscrow({
                             setNotice({
                               ok: true,
                               msg: hash
-                                ? `Retiro enviado: ${shortHash(hash, 10, 6)}.`
-                                : `Retiro completado para ${s.beneficiary_alias}.`,
+                                ? tr(
+                                    lang,
+                                    `Retiro enviado: ${shortHash(hash, 10, 6)}.`,
+                                    `Claim submitted: ${shortHash(hash, 10, 6)}.`,
+                                  )
+                                : tr(
+                                    lang,
+                                    `Retiro completado para ${s.beneficiary_alias}.`,
+                                    `Claim completed for ${s.beneficiary_alias}.`,
+                                  ),
                             });
                           } catch (err) {
                             setNotice({ ok: false, msg: errorMessage(err) });
@@ -606,7 +714,9 @@ export function PayrollEscrow({
                         }}
                       >
                         <IconCheck size={13} />
-                        Retirar sueldo
+                        {!walletSession
+                          ? tr(lang, "Conectá wallet para retirar", "Connect wallet to claim")
+                          : tr(lang, "Retirar sueldo", "Claim stream")}
                       </button>
                     )}
                   </div>
@@ -619,8 +729,16 @@ export function PayrollEscrow({
         <div className="stack-sm">
           {vaultEscrows.length === 0 ? (
             <div className="card" style={{ textAlign: "center", padding: 32 }}>
-              <strong style={{ display: "block", marginBottom: 4 }}>Sin hitos en escrow</strong>
-              <span className="field-hint">Creá un pago por entregable con “Nuevo hito”.</span>
+              <strong style={{ display: "block", marginBottom: 4 }}>
+                {tr(lang, "Sin hitos en escrow", "No milestone escrows")}
+              </strong>
+              <span className="field-hint">
+                {tr(
+                  lang,
+                  "Creá un pago por entregable con “Nuevo hito”.",
+                  "Create a deliverable-gated payout with “New Milestone”.",
+                )}
+              </span>
             </div>
           ) : (
             vaultEscrows.map((e) => {
@@ -634,7 +752,8 @@ export function PayrollEscrow({
                     <div>
                       <strong style={{ fontSize: 15, display: "block" }}>{e.title}</strong>
                       <span className="field-hint">
-                        {e.payee_alias} · vence {formatDateTime(e.deadline_ms)}
+                        {e.payee_alias} · {tr(lang, "vence", "deadline")}{" "}
+                        {formatDateTime(e.deadline_ms)}
                       </span>
                     </div>
                     <div className="row-right">
@@ -656,11 +775,25 @@ export function PayrollEscrow({
                         <button
                           type="button"
                           className="btn btn-sm"
-                          disabled={!canRefund || busyId === e.id}
+                          disabled={!walletSession || !canRefund || busyId === e.id}
                           title={
-                            canRefund
-                              ? "Recuperar fondos tras deadline (libre de pausa)"
-                              : "Disponible al vencer el deadline"
+                            !walletSession
+                              ? tr(
+                                  lang,
+                                  "Conectá una wallet CIP-30 en Preprod para reembolsar",
+                                  "Connect a Preprod CIP-30 wallet to refund on-chain",
+                                )
+                              : canRefund
+                                ? tr(
+                                    lang,
+                                    "Recuperar fondos tras deadline (libre de pausa)",
+                                    "Recover funds after deadline (pause-immune)",
+                                  )
+                                : tr(
+                                    lang,
+                                    "Disponible al vencer el deadline",
+                                    "Available after deadline expires",
+                                  )
                           }
                           onClick={() =>
                             void settle(e, "refunded").catch((err: unknown) =>
@@ -668,17 +801,34 @@ export function PayrollEscrow({
                             )
                           }
                         >
-                          Reembolsar
+                          {tr(lang, "Reembolsar", "Refund")}
                         </button>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          disabled={busyId === e.id}
+                          disabled={!walletSession || busyId === e.id}
+                          title={
+                            !walletSession
+                              ? tr(
+                                  lang,
+                                  "Conectá una wallet CIP-30 en Preprod para aprobar on-chain",
+                                  "Connect a Preprod CIP-30 wallet to approve on-chain",
+                                )
+                              : undefined
+                          }
                           onClick={async () => {
+                            if (!walletSession) return;
                             setBusyId(e.id);
                             try {
                               await settle(e, "approved");
-                              setNotice({ ok: true, msg: `Hito "${e.title}" aprobado.` });
+                              setNotice({
+                                ok: true,
+                                msg: tr(
+                                  lang,
+                                  `Hito "${e.title}" aprobado.`,
+                                  `Milestone "${e.title}" approved.`,
+                                ),
+                              });
                             } catch (err) {
                               setNotice({ ok: false, msg: errorMessage(err) });
                             } finally {
@@ -687,7 +837,9 @@ export function PayrollEscrow({
                           }}
                         >
                           <IconCheck size={13} />
-                          Aprobar pago
+                          {!walletSession
+                            ? tr(lang, "Conectá wallet para aprobar", "Connect wallet to approve")
+                            : tr(lang, "Aprobar pago", "Approve payout")}
                         </button>
                       </div>
                     </div>
@@ -695,7 +847,13 @@ export function PayrollEscrow({
 
                   <details className="tech-details">
                     <summary>
-                      <span>Ver hash de entregable y contrato</span>
+                      <span>
+                        {tr(
+                          lang,
+                          "Ver hash de entregable y contrato",
+                          "View deliverable hash & contract",
+                        )}
+                      </span>
                       <IconChevronDown size={13} />
                     </summary>
                     <div className="tech-details-body">

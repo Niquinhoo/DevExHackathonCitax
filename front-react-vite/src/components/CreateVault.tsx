@@ -26,6 +26,7 @@ import {
   IconX,
 } from "./Icons";
 import { StakingYieldCard } from "./StakingYieldCard";
+import { tr, useLang } from "../lib/i18n";
 
 interface CreateVaultProps {
   vaults: Vault[];
@@ -63,6 +64,7 @@ export function CreateVault({
   onCreateVault,
   onCreatedSuccess,
 }: CreateVaultProps) {
+  const lang = useLang();
   const [preset, setPreset] = useState<VaultPreset | null>(null);
   const [name, setName] = useState("");
   const [threshold, setThreshold] = useState<number>(2);
@@ -200,7 +202,9 @@ export function CreateVault({
       {/* Existing Vaults */}
       <section className="section-card">
         <div className="section-card-head">
-          <h2 className="section-card-title">Cuentas activas ({vaults.length})</h2>
+          <h2 className="section-card-title">
+            {tr(lang, "Cuentas activas", "Active Vaults")} ({vaults.length})
+          </h2>
         </div>
         {vaults.map((v) => {
           const isCurrent = v.id === activeVaultId;
@@ -219,12 +223,13 @@ export function CreateVault({
                     {v.name}{" "}
                     {isCurrent && (
                       <span className="pill cobalt" style={{ marginLeft: 6 }}>
-                        <IconCheck size={11} /> Activa
+                        <IconCheck size={11} /> {tr(lang, "Activa", "Active")}
                       </span>
                     )}
                   </span>
                   <span className="row-sub">
-                    {v.threshold} de {v.members.length} firmas · {shortHash(v.wallet_address, 12, 8)}
+                    {v.threshold} {tr(lang, "de", "of")} {v.members.length}{" "}
+                    {tr(lang, "firmas", "signers")} · {shortHash(v.wallet_address, 12, 8)}
                   </span>
                 </div>
               </div>
@@ -234,7 +239,7 @@ export function CreateVault({
                 onClick={() => onOpenAudit(v.id)}
               >
                 <IconAudit size={14} />
-                Auditar
+                {tr(lang, "Auditar", "Audit")}
               </button>
             </div>
           );
@@ -244,7 +249,9 @@ export function CreateVault({
       {/* 3 Presets in 1 Click */}
       <div className="stack-sm">
         <div className="section-card-head">
-          <h2 className="section-card-title">Crear una bóveda</h2>
+          <h2 className="section-card-title">
+            {tr(lang, "Crear una bóveda", "Create a Vault")}
+          </h2>
         </div>
         <div className="grid-3">
           {VAULT_PRESETS.map((item) => (
@@ -255,7 +262,9 @@ export function CreateVault({
               onClick={() => openPreset(item)}
             >
               <span className="pill cobalt">
-                {item.kind === "treasury" ? "Multisig M-de-N" : "Smart Card 1-de-1"}
+                {item.kind === "treasury"
+                  ? tr(lang, "Multisig M-de-N", "Multisig M-of-N")
+                  : tr(lang, "Smart Card 1-de-1", "Smart Card 1-of-1")}
               </span>
               <strong style={{ fontSize: 15 }}>{item.name}</strong>
               <span className="field-hint">{item.tagline}</span>
@@ -270,7 +279,7 @@ export function CreateVault({
                   gap: 4,
                 }}
               >
-                <IconPlus size={13} /> Configurar
+                <IconPlus size={13} /> {tr(lang, "Configurar", "Configure")}
               </span>
             </button>
           ))}

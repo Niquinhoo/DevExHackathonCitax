@@ -11,6 +11,7 @@ import {
   readVaultSpendState,
 } from "../lib/citax";
 import type { ConnectedWalletSession } from "../lib/wallet";
+import { tr, useLang } from "../lib/i18n";
 import { IconCheck, IconChevronDown, IconSend, IconShield, IconX } from "./Icons";
 
 interface PreFlightSimulatorProps {
@@ -31,15 +32,18 @@ export function PreFlightSimulator({
   onCreateProposal,
   onClose,
 }: PreFlightSimulatorProps) {
+  const lang = useLang();
   const mode = liveMode(walletSession, vault.id);
   const [kind, setKind] = useState<ProposalKind>("spend");
   const [amountAda, setAmountAda] = useState<number>(
-    vault.kind === "smart_account" ? 100 : 1200
+    vault.kind === "smart_account" ? 15 : 25
   );
   const [recipient, setRecipient] = useState(
     vault.rules.allow_list?.[0] ?? "addr_test1qzdemetercloudbilling998877665544332211"
   );
-  const [description, setDescription] = useState("Pago a proveedor");
+  const [description, setDescription] = useState(
+    lang === "en" ? "Vendor invoice payment" : "Pago a proveedor"
+  );
   // Live vaults start from 0 and load their real counters below; demo keeps sample values.
   const [spentPeriodAda, setSpentPeriodAda] = useState<number>(
     mode.live ? 0 : vault.kind === "smart_account" ? 220 : 4500
@@ -160,16 +164,19 @@ export function PreFlightSimulator({
       <form className="sheet-card" onSubmit={handleSubmit}>
         <div className="row-between">
           <div>
-            <h2>Enviar desde {vault.name}</h2>
+            <h2>
+              {tr(lang, "Enviar desde", "Send from")} {vault.name}
+            </h2>
             <span className="field-hint">
-              Disponible: {vaultBalanceAda.toLocaleString("en-US", { minimumFractionDigits: 2 })} ADA
+              {tr(lang, "Disponible", "Available")}:{" "}
+              {vaultBalanceAda.toLocaleString("en-US", { minimumFractionDigits: 2 })} ADA
             </span>
           </div>
           <button
             type="button"
             className="icon-circle-btn"
             onClick={onClose}
-            aria-label="Cerrar"
+            aria-label={tr(lang, "Cerrar", "Close")}
           >
             <IconX size={14} />
           </button>
@@ -177,7 +184,7 @@ export function PreFlightSimulator({
 
         {/* Clean Amount Input */}
         <div className="field">
-          <label htmlFor="sendAmount">Monto (ADA)</label>
+          <label htmlFor="sendAmount">{tr(lang, "Monto (ADA)", "Amount (ADA)")}</label>
           <input
             id="sendAmount"
             type="number"
@@ -196,8 +203,12 @@ export function PreFlightSimulator({
             <span className="row-wrap" style={{ gap: 6, fontWeight: 600 }}>
               {report.allPassed ? <IconCheck size={14} /> : <IconX size={14} />}
               {report.allPassed
-                ? `Aprobado por ${report.checks.length} reglas on-chain`
-                : firstFailure?.rule ?? "Bloqueado por regla"}
+                ? tr(
+                    lang,
+                    `Aprobado por ${report.checks.length} reglas on-chain`,
+                    `Approved by ${report.checks.length} on-chain rules`,
+                  )
+                : firstFailure?.rule ?? tr(lang, "Bloqueado por regla", "Blocked by rule")}
             </span>
             <span className="tabular" style={{ fontSize: 12 }}>
               Fee {formatAdaCompact(report.protocolFeeLovelace)}
@@ -209,7 +220,7 @@ export function PreFlightSimulator({
         </div>
 
         <div className="field">
-          <label htmlFor="sendRecipient">Destinatario</label>
+          <label htmlFor="sendRecipient">{tr(lang, "Destinatario", "Recipient")}</label>
           <input
             id="sendRecipient"
             className="input mono"
@@ -236,7 +247,7 @@ export function PreFlightSimulator({
 
         <div className="grid-2">
           <div className="field">
-            <label htmlFor="sendDesc">Concepto</label>
+            <label htmlFor="sendDesc">{tr(lang, "Concepto", "Memo")}</label>
             <input
               id="sendDesc"
               className="input"
@@ -246,15 +257,15 @@ export function PreFlightSimulator({
             />
           </div>
           <div className="field">
-            <label htmlFor="sendKind">Tipo</label>
+            <label htmlFor="sendKind">{tr(lang, "Tipo", "Type")}</label>
             <select
               id="sendKind"
               className="select"
               value={kind}
               onChange={(e) => setKind(e.target.value as ProposalKind)}
             >
-              <option value="spend">Pago directo</option>
-              <option value="payroll">Nómina Vesting</option>
+              <option value="spend">{tr(lang, "Pago directo", "Direct payment")}</option>
+              <option value="payroll">{tr(lang, "Nómina Vesting", "Vesting Payroll")}</option>
               <option value="escrow">Milestone Escrow</option>
             </select>
           </div>
@@ -263,7 +274,13 @@ export function PreFlightSimulator({
         {/* Collapsible Pre-Flight Rules Breakdown & Simulation Controls */}
         <details className="tech-details">
           <summary>
-            <span>Simulador Pre-Flight ({report.checks.length} reglas withdraw-0)</span>
+            <span>
+              {tr(
+                lang,
+                `Simulador Pre-Flight (${report.checks.length} reglas withdraw-0)`,
+                `Pre-Flight Simulator (${report.checks.length} withdraw-0 rules)`,
+              )}
+            </span>
             <IconChevronDown size={14} />
           </summary>
           <div className="tech-details-body">
@@ -283,7 +300,9 @@ export function PreFlightSimulator({
 
             <div className="grid-2" style={{ paddingTop: 6, borderTop: "1px solid var(--border)" }}>
               <div className="field">
-                <label htmlFor="simPeriod">Gastado período (ADA)</label>
+                <label htmlFor="simPeriod">
+                  {tr(lang, "Gastado período (ADA)", "Spent in period (ADA)")}
+                </label>
                 <input
                   id="simPeriod"
                   type="number"
@@ -294,7 +313,9 @@ export function PreFlightSimulator({
                 />
               </div>
               <div className="field">
-                <label htmlFor="simCool">Minutos último gasto</label>
+                <label htmlFor="simCool">
+                  {tr(lang, "Minutos último gasto", "Minutes since last spend")}
+                </label>
                 <input
                   id="simCool"
                   type="number"
@@ -312,12 +333,26 @@ export function PreFlightSimulator({
                 checked={protocolPaused}
                 onChange={(e) => setProtocolPaused(e.target.checked)}
               />
-              <span>Simular protocolo pausado (pause_protocol = True)</span>
+              <span>
+                {tr(
+                  lang,
+                  "Simular protocolo pausado (pause_protocol = True)",
+                  "Simulate paused protocol (pause_protocol = True)",
+                )}
+              </span>
             </label>
           </div>
         </details>
 
-        <p className={`mode-line${mode.live ? " live" : ""}`}>{mode.text}</p>
+        <p className={`mode-line${mode.live ? " live" : ""}`}>
+          {mode.live
+            ? mode.text
+            : tr(
+                lang,
+                "Modo demo: Conectá una wallet CIP-30 para firmar.",
+                "Read-only preview: Connect a Preprod CIP-30 wallet to sign.",
+              )}
+        </p>
         {error && <div className="note-box danger">{error}</div>}
 
         {mode.live && !report.allPassed && (
@@ -327,29 +362,41 @@ export function PreFlightSimulator({
             disabled={submitting}
             onClick={() => void submit(true)}
           >
-            Intentar igual (demo de ataque: lo rechaza la cadena)
+            {tr(
+              lang,
+              "Intentar igual (demo de ataque: lo rechaza la cadena)",
+              "Attempt anyway (attack demo: rejected on-chain)",
+            )}
           </button>
         )}
 
         <div className="row-between">
           <div className="stack-xs" style={{ gap: 1 }}>
-            <span className="field-hint">Total con fee</span>
+            <span className="field-hint">{tr(lang, "Total con fee", "Total incl. fee")}</span>
             <strong className="tabular">{formatAdaCompact(report.totalVaultOutflowLovelace)}</strong>
           </div>
           <button
             type="submit"
             className="btn btn-primary"
             disabled={!report.allPassed || submitting || !walletSession}
-            title={!walletSession ? "Conectá Lace o Eternl en Preprod para firmar on-chain" : undefined}
+            title={
+              !walletSession
+                ? tr(
+                    lang,
+                    "Conectá Lace o Eternl en Preprod para firmar on-chain",
+                    "Connect Lace or Eternl on Preprod to sign on-chain",
+                  )
+                : undefined
+            }
           >
             <IconSend size={14} />
             {submitting
-              ? "Creando..."
+              ? tr(lang, "Creando...", "Creating...")
               : !walletSession
-                ? "Conectá wallet para firmar"
+                ? tr(lang, "Conectá wallet para firmar", "Connect wallet to sign")
                 : vault.threshold > 1
-                  ? `Proponer (1/${vault.threshold})`
-                  : "Confirmar envío"}
+                  ? `${tr(lang, "Proponer", "Propose")} (1/${vault.threshold})`
+                  : tr(lang, "Confirmar envío", "Confirm spend")}
           </button>
         </div>
       </form>

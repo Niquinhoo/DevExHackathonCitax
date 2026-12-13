@@ -301,25 +301,27 @@ export function Dashboard({
     <>
       <div className="row-wrap" style={{ gap: 6 }}>
         <span className="pill cobalt">
-          Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% (mín. 1.5 ADA)
+          Fee {(vault.rules.protocol_fee_bps ?? 50) / 100}% ({tr(lang, "mín.", "min.")} 1.5 ADA)
         </span>
         {protocol?.paused ? (
-          <span className="pill danger">Protocolo pausado</span>
+          <span className="pill danger">{tr(lang, "Protocolo pausado", "Protocol paused")}</span>
         ) : (
-          <span className="pill ok">Protocolo activo</span>
+          <span className="pill ok">{tr(lang, "Protocolo activo", "Protocol active")}</span>
         )}
         <span className="pill">
-          {vault.threshold} de {vault.members.length}{" "}
-          {vault.members.length === 1 ? "firmante" : "firmantes"}
+          {vault.threshold} {tr(lang, "de", "of")} {vault.members.length}{" "}
+          {vault.members.length === 1
+            ? tr(lang, "firmante", "signer")
+            : tr(lang, "firmantes", "signers")}
         </span>
         {vault.rules.per_tx_limit_lovelace && (
           <span className="pill">
-            Tope/tx: {formatAdaCompact(vault.rules.per_tx_limit_lovelace)}
+            {tr(lang, "Tope/tx", "Cap/tx")}: {formatAdaCompact(vault.rules.per_tx_limit_lovelace)}
           </span>
         )}
         {vault.rules.period_limit_lovelace && (
           <span className="pill">
-            Período: {formatAdaCompact(vault.rules.period_limit_lovelace)}
+            {tr(lang, "Período", "Period")}: {formatAdaCompact(vault.rules.period_limit_lovelace)}
           </span>
         )}
         {vault.rules.cooldown_ms && (
@@ -329,7 +331,7 @@ export function Dashboard({
         )}
         {vault.rules.allow_list && vault.rules.allow_list.length > 0 && (
           <span className="pill">
-            Allowlist: {vault.rules.allow_list.length} dir.
+            Allowlist: {vault.rules.allow_list.length} {tr(lang, "dir.", "addr.")}
           </span>
         )}
       </div>
@@ -375,7 +377,7 @@ export function Dashboard({
             <span className="code-v">{shortHash(vault.wallet_policy, 18, 10)}</span>
             <span className="code-k">settings_nft</span>
             <span className="code-v">{shortHash(vault.settings_policy, 18, 10)}</span>
-            <span className="code-k">firmantes</span>
+            <span className="code-k">{tr(lang, "firmantes", "signers")}</span>
             <span className="code-v">
               {vault.members.map((m) => m.alias).join(" · ")}
             </span>
@@ -441,14 +443,18 @@ export function Dashboard({
         <div className="balance-block">
           <span className="balance-label">
             {currentLive
-              ? `Saldo on-chain · ${currentLive.utxoCount} UTxO`
+              ? `${tr(lang, "Saldo on-chain", "On-chain balance")} · ${currentLive.utxoCount} UTxO`
               : balanceUnavailable
-                ? "Sin conexión on-chain"
-                : `Consultando ${vault.network}…`}
+                ? tr(lang, "Sin conexión on-chain", "Offline on-chain")
+                : `${tr(lang, "Consultando", "Querying")} ${vault.network}…`}
           </span>
           <strong
             className="balance-amount"
-            title={currentLive ? formatAdaCompact(currentLive.lovelace) : "Consultando saldo on-chain"}
+            title={
+              currentLive
+                ? formatAdaCompact(currentLive.lovelace)
+                : tr(lang, "Consultando saldo on-chain", "Querying on-chain balance")
+            }
           >
             {currentLive
               ? effectiveBalanceAda.toLocaleString("en-US", { maximumFractionDigits: 2 })
@@ -458,7 +464,7 @@ export function Dashboard({
           <button type="button" className="hero-address" onClick={() => void copyAddress()}>
             <span className="mono">{shortHash(vault.wallet_address, 12, 8)}</span>
             <IconCopy size={13} />
-            <span>{copiedAddr ? "Copiada" : "Copiar"}</span>
+            <span>{copiedAddr ? tr(lang, "Copiada", "Copied") : tr(lang, "Copiar", "Copy")}</span>
           </button>
         </div>
 
@@ -466,14 +472,14 @@ export function Dashboard({
           <div className="hero-activity">
             <span className="count-pill">
               {vault.kind === "treasury"
-                ? `Firma ${vault.threshold} de ${vault.members.length}`
-                : "Tarjeta 1 de 1"}
+                ? `${tr(lang, "Firma", "Multisig")} ${vault.threshold} ${tr(lang, "de", "of")} ${vault.members.length}`
+                : tr(lang, "Tarjeta 1 de 1", "1-of-1 Card")}
             </span>
             <span className="hero-hint">{vault.network}</span>
           </div>
           <button type="button" className="hero-link" onClick={() => onOpenAudit(vault.id)}>
             <IconAudit size={17} />
-            Auditoría pública
+            {tr(lang, "Auditoría pública", "Public Audit")}
             <IconChevronRight size={16} />
           </button>
         </div>
@@ -481,7 +487,7 @@ export function Dashboard({
         <div className="hero-desktop-actions">
           <button type="button" className="hero-btn-white" onClick={() => setShowSendSheet(true)}>
             <IconSend size={16} />
-            Enviar desde la bóveda
+            {tr(lang, "Enviar desde la bóveda", "Send from vault")}
           </button>
           <button
             type="button"
@@ -492,19 +498,19 @@ export function Dashboard({
             }}
           >
             <IconArrowDown size={16} />
-            Depositar tADA
+            {tr(lang, "Depositar tADA", "Deposit tADA")}
           </button>
         </div>
       </header>
 
-      <aside className="bento-quick-panel" aria-label="Accesos rápidos">
-        <h2 className="bento-panel-title">Accesos rápidos</h2>
+      <aside className="bento-quick-panel" aria-label={tr(lang, "Accesos rápidos", "Quick Actions")}>
+        <h2 className="bento-panel-title">{tr(lang, "Accesos rápidos", "Quick Actions")}</h2>
         <button type="button" className="bento-link" onClick={onOpenPayroll}>
           <div className="bento-link-main">
             <span className="bento-link-icon cobalt"><IconStream size={16} /></span>
             <div>
-              <strong>Nómina Batch (1 firma)</strong>
-              <span>Streams lineales Vesting</span>
+              <strong>{tr(lang, "Nómina Batch (1 firma)", "Batch Payroll (1 sig)")}</strong>
+              <span>{tr(lang, "Streams lineales Vesting", "Linear Vesting streams")}</span>
             </div>
           </div>
           <IconChevronRight size={16} className="bento-link-arrow" />
@@ -513,9 +519,10 @@ export function Dashboard({
           <div className="bento-link-main">
             <span className="bento-link-icon"><IconPullRequest size={16} /></span>
             <div>
-              <strong>Bandeja de firmas</strong>
+              <strong>{tr(lang, "Bandeja de firmas", "Signatures Inbox")}</strong>
               <span>
-                Coordinación {vault.threshold} de {vault.members.length}
+                {tr(lang, "Coordinación", "Coordination")} {vault.threshold}{" "}
+                {tr(lang, "de", "of")} {vault.members.length}
                 {pendingProposals.length > 0 ? ` · ${pendingProposals.length} pend.` : ""}
               </span>
             </div>

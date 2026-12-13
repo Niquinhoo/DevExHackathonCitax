@@ -4,6 +4,7 @@ import type { Proposal, ProposalStatus, Vault } from "../lib/api";
 import { formatAdaCompact, formatDateTime, shortHash } from "../lib/citaxProtocol";
 import { errorMessage, isRealTx, requiredSigners } from "../lib/citax";
 import { signTxCbor, submitSignedTx, type ConnectedWalletSession } from "../lib/wallet";
+import { tr, useLang } from "../lib/i18n";
 import { IconCheck, IconChevronDown, IconExternal, IconKey } from "./Icons";
 
 interface ProposalsInboxProps {
@@ -14,11 +15,18 @@ interface ProposalsInboxProps {
   onSubmitProposal: (proposalId: string, txHash: string) => Promise<void>;
 }
 
-const STATUS_LABELS: Record<ProposalStatus, string> = {
+const STATUS_LABELS_ES: Record<ProposalStatus, string> = {
   pending: "Pendiente",
   ready: "Lista",
   submitted: "Enviada",
   expired: "Expirada",
+};
+
+const STATUS_LABELS_EN: Record<ProposalStatus, string> = {
+  pending: "Pending",
+  ready: "Ready",
+  submitted: "Submitted",
+  expired: "Expired",
 };
 
 export function ProposalsInbox({
@@ -28,6 +36,8 @@ export function ProposalsInbox({
   onSignProposal,
   onSubmitProposal,
 }: ProposalsInboxProps) {
+  const lang = useLang();
+  const STATUS_LABELS = lang === "en" ? STATUS_LABELS_EN : STATUS_LABELS_ES;
   const [filter, setFilter] = useState<"open" | "all">("open");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ id: string; ok: boolean; msg: string } | null>(null);
@@ -132,9 +142,10 @@ export function ProposalsInbox({
     <div className="stack-md">
       <div className="view-header">
         <div>
-          <h1 className="view-title">Aprobaciones</h1>
+          <h1 className="view-title">{tr(lang, "Aprobaciones", "Approvals")}</h1>
           <span className="field-hint">
-            {vault.name} · Quórum {vault.threshold} de {vault.members.length}
+            {vault.name} · {tr(lang, "Quórum", "Quorum")} {vault.threshold}{" "}
+            {tr(lang, "de", "of")} {vault.members.length}
           </span>
         </div>
 
@@ -144,23 +155,29 @@ export function ProposalsInbox({
             className={`btn btn-sm ${filter === "open" ? "btn-primary" : ""}`}
             onClick={() => setFilter("open")}
           >
-            Pendientes
+            {tr(lang, "Pendientes", "Pending")}
           </button>
           <button
             type="button"
             className={`btn btn-sm ${filter === "all" ? "btn-primary" : ""}`}
             onClick={() => setFilter("all")}
           >
-            Historial ({vaultProposals.length})
+            {tr(lang, "Historial", "History")} ({vaultProposals.length})
           </button>
         </div>
       </div>
 
       {visible.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "36px 20px" }}>
-          <strong style={{ display: "block", marginBottom: 4 }}>Todo al día</strong>
+          <strong style={{ display: "block", marginBottom: 4 }}>
+            {tr(lang, "Todo al día", "All caught up")}
+          </strong>
           <span className="field-hint">
-            No hay propuestas pendientes en {vault.name}.
+            {tr(
+              lang,
+              `No hay propuestas pendientes en ${vault.name}.`,
+              `No pending proposals in ${vault.name}.`,
+            )}
           </span>
         </div>
       ) : (
@@ -187,7 +204,7 @@ export function ProposalsInbox({
                 <div>
                   <strong style={{ fontSize: 15, display: "block" }}>{p.description}</strong>
                   <span className="field-hint">
-                    Para <code className="mono">{shortHash(p.recipient, 12, 8)}</code> · Fee{" "}
+                    {tr(lang, "Para", "To")} <code className="mono">{shortHash(p.recipient, 12, 8)}</code> · Fee{" "}
                     {formatAdaCompact(p.fee_lovelace)}
                   </span>
                 </div>
@@ -223,10 +240,13 @@ export function ProposalsInbox({
                 <div className="stack-xs">
                   <div className="row-between" style={{ fontSize: 12 }}>
                     <span className="field-hint">
-                      Firmas: <strong>{p.signed_by.length}/{p.threshold}</strong>
+                      {tr(lang, "Firmas", "Signatures")}:{" "}
+                      <strong>
+                        {p.signed_by.length}/{p.threshold}
+                      </strong>
                     </span>
                     <span className="field-hint">
-                      Vence {formatDateTime(p.expires_at_ms)}
+                      {tr(lang, "Vence", "Expires")} {formatDateTime(p.expires_at_ms)}
                     </span>
                   </div>
                   <div className="progress-track">
@@ -255,7 +275,7 @@ export function ProposalsInbox({
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      Ver en Cardanoscan <IconExternal size={12} />
+                      {tr(lang, "Ver en Cardanoscan", "View on Cardanoscan")} <IconExternal size={12} />
                     </a>
                   ) : (
                     <span />

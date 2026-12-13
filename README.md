@@ -8,9 +8,9 @@
 
 Built by **Team Citax** for the **Cardano DevX Hackathon** (December 10–13, 2026) — *"Build DeFi on Cardano"*.
 
-[![Watch 90s Preprod Demo — 3 Wallets, 2-of-3 Multisig, AI Agent Guardrails & Escrow](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg)](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4)
+[![Watch 90s Preprod Demo — 3 Wallets, 2-of-3 Multisig, AI Agent Guardrails & Escrow](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-poster.jpg)](https://www.youtube.com/watch?v=6KrDKj1Baro)
 
-> **90-second live Preprod walkthrough** (click poster to play 1080p MP4) — or open the **[2-minute interactive tour (`/try`)](https://citax-front.nicotrib699.workers.dev/try)** in your browser without a wallet.
+> **90-second live Preprod pitch & demo** ([watch on YouTube](https://www.youtube.com/watch?v=6KrDKj1Baro) · [1080p MP4 backup](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4)) — or open the **[2-minute interactive tour (`/try`)](https://citax-front.nicotrib699.workers.dev/try)** in your browser without a wallet or API key.
 
 ---
 
@@ -51,7 +51,7 @@ flowchart LR
 | PWA (`citax-front`) | https://citax-front.nicotrib699.workers.dev |
 | API (`citax-api`) | https://citax-api.nicotrib699.workers.dev/health |
 | Chain via Demeter (proxy) | https://citax-front.nicotrib699.workers.dev/chain/epochs/latest |
-| 90s Preprod Demo Video (backup) | [1080p MP4](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4) · [`pitch/demo-script.md`](pitch/demo-script.md) |
+| 90s Preprod Demo Video | [YouTube (1:30)](https://www.youtube.com/watch?v=6KrDKj1Baro) · [1080p MP4 backup](https://pub-3b1e31fca64a41c5a705e09a6e2d8f84.r2.dev/demo/citax-demo-90s-1080p.mp4) · [`pitch/demo-script.md`](pitch/demo-script.md) |
 
 Preprod network — **no API key needed** (our Worker proxies Demeter server-side). The first API call after idle takes a few seconds (container cold start). Deploy steps: [`DEPLOY.md`](DEPLOY.md).
 
@@ -162,7 +162,7 @@ Full threat model & test-to-attack matrix: [`SECURITY.md`](SECURITY.md) · Proto
 
 | Path | Contents |
 |---|---|
-| `on-chain/` | Aiken Plutus V3 validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers & 95 tests (1,085 checks) |
+| `on-chain/` | Aiken Plutus V3 validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), helpers, 98 tests (1,088 checks) & `mutate.py` (27/27 killed) |
 | `off-chain/` | Browser-safe MeshJS v2 builders, CLI, 44 Vitest unit tests & 2 Yaci DevKit E2E suites |
 | `api-rust/` | Axum 0.8 multisig coordinator (`recipients[]` batch), `/vaults/{id}/agent-simulate`, `/audit/:id`, Web Push & 10 tests |
 | `front-react-vite/` | React 19 + Vite 8 PWA Bento dashboard, CIP-30, 3 L1-safe presets, Pre-Flight simulator, Batch Payroll & AI Sandbox |
@@ -172,5 +172,5 @@ Full threat model & test-to-attack matrix: [`SECURITY.md`](SECURITY.md) · Proto
 ## Pre-Existing Code & How AI Was Used
 
 - **Third-party / scaffold:** `cardano-init 0.6.1` scaffold (`db6371f`), `ContractsLibrary v0.2.0` (`Settings`, `Smart Wallet`, `Linear Vesting`), `MeshJS v2.0.1`, `Aiken stdlib` / `fuzz`, React + Vite + Axum.
-- **Built during the hackathon:** Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`) & 95 tests, `off-chain/` Citax SDK & E2E, `api-rust/` multisig & AI sandbox API, and `front-react-vite/` PWA.
+- **Built during the hackathon:** Custom validators (`protocol_fee_guard.ak`, `milestone_escrow.ak`), 98 tests & mutation testing, `off-chain/` Citax SDK & E2E, `api-rust/` multisig & AI sandbox API, and `front-react-vite/` PWA.
 - **AI transparency:** Built with Antigravity and Claude Code anchored to `AGENTS.md` and `spec/citax-vault.md`. Every security invariant and L1 constraint was verified by humans against failing/attack tests and live Preprod transactions — details in [`FEEDBACK.md`](FEEDBACK.md).
